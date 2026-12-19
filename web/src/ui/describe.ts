@@ -57,7 +57,7 @@ export function wordsFor(t: Track, now: number): Words {
   const left = t.deadline === null ? null : t.deadline - now;
   switch (t.state) {
     case "sending":
-      return { kind: "wait", head: "On its way from Base", body: "The payment was sent. Base is confirming it. Nothing has reached Stellar yet." };
+      return { kind: "wait", head: "On its way from Base", body: "The payment was sent. Base is confirming it. Nothing has reached Stellar yet. If this stays for more than a few minutes, check that the link is right." };
     case "circle":
       return { kind: "wait", head: "Circle is confirming it", body: "Circle checks the payment before it can arrive on Stellar. This often takes seconds, sometimes a few minutes. You can leave this page open." };
     case "landing":

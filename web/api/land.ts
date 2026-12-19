@@ -7,7 +7,11 @@ import { fetchIris } from "../src/lib/iris.js";
 import { eq, parseBurnMessage } from "../src/lib/message.js";
 import { keypairSigner, land, readPayment } from "../src/lib/stellar.js";
 import { explainError } from "../src/lib/errors.js";
-import { bad, env, isTxHash, json, readJson } from "./_http.js";
+import { bad, clientIp, env, isTxHash, json, limiter, readJson } from "./_http.js";
+
+// Every landing costs the relayer a fee. Best effort per server instance; anyone can still land a payment themselves.
+const perIp = limiter(20, 60 * 60 * 1000);
+const global = limiter(120, 60 * 60 * 1000);
 
 /** Pure: does this message belong to us? Returns a refusal sentence, or null if fine. */
 export function checkMessage(messageHex: string, porticoId: string): string | null {
@@ -44,6 +48,7 @@ export async function POST(req: Request): Promise<Response> {
     const id = iris.nonce;
     const existing = await readPayment(id);
     if (existing) return json({ status: "landed", id, already: true });
+    if (!perIp(clientIp(req)) || !global("all")) return bad("Too many landings right now. Try again later.", 429);
     const relayer = keypairSigner(Keypair.fromSecret(env("RELAYER_STELLAR_SECRET")));
     try {
       const r = await land(iris.message, iris.attestation, relayer);

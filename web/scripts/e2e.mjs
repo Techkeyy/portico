@@ -1,8 +1,10 @@
 // Full loop on testnet from the command line, using the same lib code as the site.
 //   node scripts/e2e.mjs            burn on Base, land, claim, verify balances
 //   node scripts/e2e.mjs --refund   600 second window, never claim, refund, verify money is back on Base
+//   node scripts/e2e.mjs --late     600 second window, claim after it has closed
+//   node scripts/e2e.mjs --ready    claim, then pay the same address again: no setup, no second signature
 //   node scripts/e2e.mjs --check    read-only: check env names, the contract and Iris. Sends nothing.
-// Reads keys from env names only (see .env.example). Never prints a key.
+// E2E_AMOUNT sets the whole USDC to send (default 5). Reads keys from env names only (see .env.example). Never prints a key.
 import { createServer } from "vite";
 import { Keypair } from "@stellar/stellar-sdk";
 
@@ -35,35 +37,50 @@ try {
   }
 
   const refundMode = args.has("--refund");
+  const lateMode = args.has("--late");
   const recipientKp = process.env.E2E_RECIPIENT_SECRET ? Keypair.fromSecret(process.env.E2E_RECIPIENT_SECRET) : Keypair.random();
   const to = recipientKp.publicKey();
   log("recipient", to, "status", await st.addressStatus(to));
-  const amount6 = 5_000000n;
+  const amount6 = BigInt(process.env.E2E_AMOUNT ?? 5) * 1_000000n;
   const quote = await st.readQuote(to, amt.baseToStellar(amount6));
   log("quote", quote);
   const before = await gasless.usdcBalance(sender);
 
-  const plan = await base.planBurn({ to, amount6, maxCharge7: quote.charge * 2n || 1_0000000n, window: refundMode ? 600 : 0, refundEvm: sender });
-  const burn = await gasless.burnGasless(senderKey, plan);
-  log("burn", base.baseTx(burn));
+  // Burn on Base, wait for Circle, land on Stellar.
+  const pay = async (q, window) => {
+    const plan = await base.planBurn({ to, amount6, maxCharge7: q.charge * 2n || 1_0000000n, window, refundEvm: sender });
+    const burn = await gasless.burnGasless(senderKey, plan);
+    log("burn", base.baseTx(burn));
 
-  let t;
-  for (let i = 0; i < 120; i++) {
-    t = await trk.track(burn, t);
-    log("state", t.state);
-    if (t.state === "landing") break;
-    if (t.state === "failed") throw new Error(t.reason);
-    await sleep(5000);
-  }
-  if (t.state !== "landing") throw new Error("Circle did not attest in time.");
-  const m = await iris.fetchIris(burn);
-  const landed = await st.land(m.message, m.attestation, relayer);
-  log("landed", st.stellarTx(landed.hash), "id", landed.id);
-  const id = landed.id ?? m.nonce;
-  const p = await st.readPayment(id);
-  log("payment", p);
+    let t;
+    for (let i = 0; i < 120; i++) {
+      t = await trk.track(burn, t);
+      log("state", t.state);
+      if (t.state === "landing") break;
+      if (t.state === "failed") throw new Error(t.reason);
+      await sleep(5000);
+    }
+    if (t.state !== "landing") throw new Error("Circle did not attest in time.");
+    const m = await iris.fetchIris(burn);
+    const landed = await st.land(m.message, m.attestation, relayer);
+    log("landed", st.stellarTx(landed.hash), "id", landed.id);
+    const id = landed.id ?? m.nonce;
+    const p = await st.readPayment(id);
+    log("payment", p);
+    const circleFee = amt.baseToStellar(amount6) - p.amount - p.charge;
+    log("setup charge quoted", q.charge, "taken", p.charge, "| Circle fee", circleFee);
+    return { id, p };
+  };
+  const { id, p } = await pay(quote, refundMode || lateMode ? 600 : 0);
+  const waitForClose = async () => {
+    const wait = Math.max(0, p.deadline - Math.floor(Date.now() / 1000)) + 5;
+    log(`waiting ${wait}s for the claim window to close`);
+    await sleep(wait * 1000);
+  };
+  const usdcOf = async () => BigInt((await st.horizon().loadAccount(to)).balances.find((b) => b.asset_code === "USDC").balance.replace(".", ""));
 
   if (!refundMode) {
+    if (lateMode) await waitForClose();
     const claimed = await st.claim(id, st.keypairSigner(recipientKp));
     log("claimed", st.stellarTx(claimed.hash));
     const acct = await st.horizon().loadAccount(to);
@@ -73,10 +90,16 @@ try {
     const got = BigInt(usdc.balance.replace(".", ""));
     if (got !== p.amount) throw new Error(`Recipient USDC ${got} is not the payment amount ${p.amount}`);
     log("OK: recipient holds exactly the payment amount and a funded account.");
+    if (args.has("--ready")) {
+      const q2 = await st.readQuote(to, amt.baseToStellar(amount6));
+      log("second payment, address now", await st.addressStatus(to), "quote", q2);
+      const { p: p2 } = await pay(q2, 0);
+      if (p2.status !== "Delivered" || p2.charge !== 0n) throw new Error("Expected delivery at once with no charge.");
+      if ((await usdcOf()) !== got + p2.amount) throw new Error("The balance does not match the two payments.");
+      log("OK: the second payment was delivered on landing, with no setup charge.");
+    }
   } else {
-    const wait = Math.max(0, p.deadline - Math.floor(Date.now() / 1000)) + 5;
-    log(`waiting ${wait}s for the claim window to close`);
-    await sleep(wait * 1000);
+    await waitForClose();
     const r = await st.refund(id, relayer);
     log("refunded on Stellar", st.stellarTx(r.hash));
     let m2;

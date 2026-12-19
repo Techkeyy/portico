@@ -9,9 +9,13 @@ import { fetchIris } from "../src/lib/iris.js";
 import { checkRefundMessage, baseMinted } from "../src/lib/refunds.js";
 import { fmtStellar } from "../src/lib/amounts.js";
 import { findRefundTx, keypairSigner, readPayment, refund, type Payment } from "../src/lib/stellar.js";
-import { bad, env, isPaymentId, json, readJson } from "./_http.js";
+import { bad, clientIp, env, isPaymentId, json, limiter, readJson } from "./_http.js";
 
 const receiveAbi = parseAbi(["function receiveMessage(bytes message, bytes attestation) returns (bool)"]);
+
+// Every refund costs the relayer fees on both chains. Best effort per server instance.
+const perIp = limiter(20, 60 * 60 * 1000);
+const global = limiter(120, 60 * 60 * 1000);
 
 /** Pure: can the contract refund this right now? */
 export function refundable(p: { status: string; to: string | null; deadline: number }, now: number): "yes" | "done" | "early" | "delivered" {
@@ -32,6 +36,7 @@ export async function POST(req: Request): Promise<Response> {
     if (can === "delivered") return bad("This payment was already delivered, so it cannot be refunded.", 409);
     if (can === "early") return json({ error: "The claim window is still open.", deadline: p.deadline }, 409);
     if (p.amount < MIN_RELAY) return bad(`This payment is under ${fmtStellar(MIN_RELAY)} USDC, which is too small for Portico to submit for you. Anyone can still submit the refund themselves.`, 422);
+    if (!perIp(clientIp(req)) || !global("all")) return bad("Too many refunds right now. Try again later.", 429);
     if (can === "yes") {
       const relayer = keypairSigner(Keypair.fromSecret(env("RELAYER_STELLAR_SECRET")));
       const done = await refund(body.id, relayer);

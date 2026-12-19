@@ -106,6 +106,7 @@ export function derive(f: Facts): Track {
   }
 
   if (f.base.kind === "reverted") return { ...t, state: "failed", reason: "The payment transaction on Base failed. No money moved." };
+  if (f.base.kind === "ok" && !msg && f.base.message === null && f.iris.status === "none") return { ...t, state: "failed", reason: "This transaction is not a payment to Portico." };
   if (msg && !isPortico(msg)) return { ...t, state: "failed", reason: "This transaction is not a payment to Portico." };
   if (f.iris.status === "complete") return { ...t, state: "landing" };
   if (f.base.kind === "ok" || f.iris.status === "pending") return { ...t, state: "circle" };

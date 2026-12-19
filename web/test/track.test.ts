@@ -41,6 +41,10 @@ describe("derive", () => {
     expect(t.receives).toBe(19_997400n); // 2 USDC minus the 0.00026 fee, 7 decimals
     expect(t.refundTo).toBe("0x" + "ee".repeat(20));
   });
+  it("failed: a Base transaction that is not a Circle burn never sits at circle", () => {
+    expect(derive(f({ base: { ...okBase, message: null }, iris: none })).state).toBe("failed");
+    expect(derive(f({ base: { ...okBase, message: null }, iris: pending })).state).toBe("circle");
+  });
   it("waiting: payment stored, window open", () => {
     const t = derive(f({ payment: pay() }));
     expect(t.state).toBe("waiting");

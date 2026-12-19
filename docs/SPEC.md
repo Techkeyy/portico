@@ -60,7 +60,7 @@ All are callable by anyone; only `send`, `claim` and `refill` need a signature.
 7. `deliver(id) -> i128`: no signature. Works once the recipient can hold USDC. Only ever pays `to`.
 8. `refund(id)`: only Waiting, and only when `now >= deadline` (or no recipient). `Stellar(from)`: transfer back. `Cctp(domain, refund_to)`: `messenger.deposit_for_burn(self, amount, domain, refund_to, usdc, zero destination caller, max_fee, 2000)`, with `max_fee` 0 unless the messenger has a minimum fee. CCTP has 6 decimals, so up to 0.0000009 USDC of dust moves to `till`.
 9. `refill(from, xlm_amount) -> i128`: `from` signs. Anyone sells XLM to Portico for USDC out of `till` at oracle price x 1.05, rounded down. Errors if the price is stale or `till` is too small.
-10. Views: `payment(id) -> Option<Payment>`, `quote(to, amount) -> Quote { need_xlm, charge, receive, price, price_time, can_set_up }`, `stats() -> { float_xlm, till, tip }`.
+10. Views: `payment(id) -> Option<Payment>`, `quote(to, amount) -> Quote { need_xlm, charge, receive, price, price_time, can_set_up }`(it assumes the recipient cannot hold USDC yet; a ready address is paid in full, whatever the quote says), `stats() -> { float_xlm, till, tip }`.
 
 A claim after the deadline still works until somebody refunds.
 

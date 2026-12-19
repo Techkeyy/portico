@@ -92,7 +92,7 @@ export function PayView(p: PayViewProps) {
                 )}
               </div>
             )}
-            {(t.state === "sending" || t.state === "circle" || t.state === "landing" || t.state === "unknown") && (
+            {(t.state === "sending" || t.state === "circle" || t.state === "landing" || t.state === "unknown") && p.msg?.kind !== "bad" && (
               <p className="waitline"><span className="spin" aria-hidden="true" />{t.state === "unknown" ? "Trying again every few seconds." : "This page updates by itself. Nothing for you to do."}</p>
             )}
             <div className="live" role="status" aria-live="polite">
@@ -160,7 +160,9 @@ export function Pay({ hash }: { hash: string }) {
   const [msg, setMsg] = useState<Msg>(null);
   const [busy, setBusy] = useState(false);
   const last = useRef(t);
-  const landed = useRef(false);
+  const nextLand = useRef(0);
+  const landTries = useRef(0);
+  const [landNote, setLandNote] = useState<Msg>(null);
   const poke = useRef<() => void>(() => {});
 
   useEffect(() => {
@@ -171,10 +173,24 @@ export function Pay({ hash }: { hash: string }) {
       last.current = n;
       setT(n);
       setNow(Math.floor(Date.now() / 1000));
-      if (n.state === "landing" && !landed.current) {
-        landed.current = true;
-        fetch("/api/land", { method: "POST", body: JSON.stringify({ burn: hash }) }).catch(() => (landed.current = false));
+      if (n.state === "landing" && Date.now() >= nextLand.current) void submitLanding();
+    };
+    // One request at a time, retried with a growing pause until the payment shows up on Stellar.
+    const submitLanding = async () => {
+      nextLand.current = Infinity;
+      let final = false;
+      try {
+        const r = await fetch("/api/land", { method: "POST", body: JSON.stringify({ burn: hash }) });
+        if (!r.ok) {
+          final = r.status === 422; // it will never be accepted, so say why and stop
+          const j = (await r.json().catch(() => ({}))) as { error?: string };
+          throw new Error(final ? j.error : undefined);
+        }
+        if (!stop) setLandNote(null);
+      } catch (e) {
+        if (!stop) setLandNote({ kind: "bad", text: (final && (e as Error).message) || "Portico could not submit it just now. The money is safe, and this page will try again by itself." });
       }
+      if (!final) nextLand.current = Date.now() + Math.min(15_000 * 2 ** landTries.current++, 120_000);
     };
     poke.current = () => void tick();
     void tick();
@@ -238,7 +254,7 @@ export function Pay({ hash }: { hash: string }) {
             t={t}
             now={now}
             mine={mine}
-            msg={msg}
+            msg={msg ?? (t.state === "landing" ? landNote : null)}
             busy={busy}
             wallets={wallets}
             onPracticeClaim={() => void doClaim(practiceSigner())}

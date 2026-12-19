@@ -228,13 +228,15 @@ function WalletDoor() {
   const goes = status === "missing" || status === "no_usdc" || status === "ready" || status === "contract";
   const whyWho = !target ? "Paste the recipient's Stellar address first." : status === "checking" ? "Checking the address." : !goes ? STATUS_WORDS[status].text : null;
   const maxOk = (() => { try { return parseUnits(maxSetup || "0", 7); } catch { return null; } })();
-  const needsSetup = status === "missing";
+  // An existing account with too little XLM for a USDC line needs a top-up too.
+  const needsSetup = status === "missing" || (status === "no_usdc" && est !== null && est.charge > 0n);
+  const quoting = (status === "missing" || status === "no_usdc") && est === null;
   const tooSmall = needsSetup && est !== null && !est.canSetUp;
   const whyHow =
     amount6 === null ? "Enter an amount above zero, like 5 or 12.50."
     : maxOk === null ? "Enter the most the setup may take as a number, like 1.00."
     : tooSmall ? `This is too small to cover its own setup. Send more than ${money(est?.min ?? 0n, "up")} USDC.`
-    : needsSetup && est === null ? "Working out the setup cost."
+    : quoting ? "Working out the setup cost."
     : needsSetup && est && maxOk < est.charge ? `The setup takes ${money(est.charge, "up")} USDC, which is more than your limit. Raise the limit.`
     : refundTo && !/^0x[0-9a-fA-F]{40}$/.test(refundTo.trim()) ? "The refund address must be a Base address starting with 0x."
     : null;

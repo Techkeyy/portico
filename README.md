@@ -55,9 +55,9 @@ This became possible in 2026. [CAP-73](https://github.com/stellar/stellar-protoc
 
 ## Who can touch the money
 
-Only the recipient, or the address the sender chose for refunds. The contract has no admin, no pause, no upgrade and no withdrawal function. Nobody, including us, can change that.
+A waiting payment can only go to the recipient, or back to the address the sender chose. The one thing taken out is the setup cost, never more than the sender allowed. The contract has no admin, no pause, no upgrade and no withdrawal function. Nobody, including us, can change that.
 
-You do trust three things: Circle's signature that the USDC was burned, Reflector's XLM price (capped by the sender's maximum), and somebody to submit the landing and the refund. Anyone can submit them, and a landing that sets up an account pays 0.2 XLM to whoever did.
+You do trust three things: Circle's signature that the USDC was burned, Reflector's XLM price (capped by the sender's maximum), and somebody to submit the landing and the refund. Anyone can submit them. A landing that sets up an account pays 0.2 XLM to whoever did. Other landings and refunds pay nothing, so in practice our server or the people involved submit those.
 
 ## How to run
 
@@ -82,7 +82,7 @@ cd web && npm test
 cd contracts/portico && cargo test
 ```
 
-Building the contract needs [Stellar CLI](https://github.com/stellar/stellar-cli) 30 or newer: `stellar contract build`.
+We used Rust 1.95. Building the contract needs [Stellar CLI](https://github.com/stellar/stellar-cli) 30 or newer: `stellar contract build`.
 
 ## How we tried to break it
 
@@ -97,7 +97,7 @@ Building the contract needs [Stellar CLI](https://github.com/stellar/stellar-cli
 | A submitter hides the recipient's USDC line to force a paid setup | Stellar aborts the whole transaction |
 | 1,000 random operations, checked after each one | The contract always held at least what it owed |
 
-53 contract tests and 71 web tests. The contract tests use Stellar's real token contract and mocks for Circle and Reflector; the live transactions above cover the real ones. Our full review is in [SECURITY.md](docs/SECURITY.md). It is our own, not an outside audit.
+53 contract tests and 72 web tests. The contract tests use Stellar's real token contract and mocks for Circle and Reflector; the live transactions above cover the real ones. Our full review is in [SECURITY.md](docs/SECURITY.md). It is our own, not an outside audit.
 
 **What live testing caught:** in the first deployment each landing cost its submitter about 0.8 XLM in storage fees and paid back 0.1, so nobody else would have had a reason to submit one. It now costs about 0.12 and pays back 0.2.
 
@@ -118,7 +118,7 @@ Building the contract needs [Stellar CLI](https://github.com/stellar/stellar-cli
 - Testnet only. Storage costs more on mainnet, so the submitter's tip has to be measured again there.
 - MetaMask's Stellar signing works on mainnet only, so on testnet the recipient uses another Stellar wallet or the practice key. We have not tested a MetaMask claim.
 - What the setup spent is not refunded: the recipient keeps that XLM even if they never claim.
-- If we stop running our server, payments still work, but somebody has to submit the landing.
+- If we stop running our server, payments still work, but somebody has to submit the landing or the refund.
 
 ## Related work
 
