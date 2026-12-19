@@ -31,7 +31,8 @@ function localApi(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), localApi()],
+  // Tests must never see the real keys in .env.local.
+  plugins: [react(), ...(process.env.VITEST ? [] : [localApi()])],
   // Tests run as if the contract were deployed at the Circle messenger's id (any valid C address).
   test: { include: ["test/**/*.test.ts"], env: { VITE_PORTICO: "CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP" } },
 } as never);
