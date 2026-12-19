@@ -13,6 +13,7 @@ pub const START: u64 = 1_000_000;
 pub const PRICE: i128 = 10_000_000_000_000;
 pub const XLM: i128 = 10_000_000;
 pub const USDC: i128 = 10_000_000;
+pub const TIP: i128 = 1_000_000;
 pub const SENDER: [u8; 32] = [0xAA; 32];
 
 pub struct H {
@@ -80,8 +81,7 @@ impl H {
                 messenger_id.clone(),
                 usdc.clone(),
                 xlm.clone(),
-                oracle_id.clone(),
-            ),
+                oracle_id.clone(), TIP),
         );
         let h = H {
             p: PorticoClient::new(&e, &me),

@@ -11,14 +11,14 @@ Units: USDC and XLM both have 7 decimals on Stellar. CCTP messages carry USDC wi
 | Name | Value | Why |
 |---|---|---|
 | `TARGET_XLM` | 2 XLM | 1 base reserve + 0.5 trustline reserve + 0.5 for fees |
-| `TIP_XLM` | 0.1 XLM | repays whoever submits the landing (measured cost 0.081 XLM) |
+| `tip` | set at deployment (testnet 0.2 XLM) | repays whoever submits the landing. Storage costs differ between networks, so it is measured on each one |
 | `MARKUP_BPS` | 10500 | 5% over the oracle price, the same rate `refill` pays, so the float breaks even at a steady price |
 | `MAX_PRICE_AGE` | 1800 s | Reflector updates every 300 s |
 | `MIN_WINDOW` / `MAX_WINDOW` / `DEFAULT_WINDOW` | 600 s / 30 days / 7 days | claim window, chosen by the sender |
 
 ## Constructor
 
-`__constructor(transmitter, messenger, usdc, xlm, oracle)`: Circle MessageTransmitter, Circle TokenMessengerMinter, USDC token, native XLM token, Reflector. Never changeable. **No admin, no pause, no upgrade, no withdrawal function.**
+`__constructor(transmitter, messenger, usdc, xlm, oracle, tip)`: Circle MessageTransmitter, Circle TokenMessengerMinter, USDC token, native XLM token, Reflector. Never changeable. **No admin, no pause, no upgrade, no withdrawal function.**
 
 ## Hook data (written by the sender on the origin chain)
 
@@ -43,7 +43,7 @@ Recipient and refund bytes are raw so a bad string can never trap the landing. H
 `Origin = Cctp(u32 domain, BytesN<32> refund_to) | Stellar(Address)`
 `Status = Waiting | Delivered | Refunded`
 
-Persistent storage by `id: BytesN<32>`. CCTP payments use the message nonce; `send` uses `sha256("portico" || counter as u64 big endian)`. Records are kept after completion as a receipt. Instance storage: the five addresses, `counter`, and `till` (USDC earned from charges; never includes waiting money). Extend TTLs to the maximum on every write.
+Persistent storage by `id: BytesN<32>`. CCTP payments use the message nonce; `send` uses `sha256("portico" || counter as u64 big endian)`. Records are kept after completion as a receipt. Instance storage: the five addresses, `counter`, and `till` (USDC earned from charges; never includes waiting money). Storage: a new payment prepays rent until one day past its deadline, paid by the submitter. The contract itself is prepaid to the network maximum at deployment and anyone can extend it. Entries that expire are archived by Stellar, not deleted, and the next call restores them.
 
 **Invariant: USDC balance of the contract >= till + sum of every Waiting payment's amount.**
 
@@ -54,13 +54,13 @@ All are callable by anyone; only `send`, `claim` and `refill` need a signature.
 1. `land(message, attestation, relayer) -> BytesN<32>`: check message and burn message lengths, message recipient == messenger, mint recipient == Portico. Call `transmitter.receive_message(self, message, attestation)`. `minted` = USDC balance difference; must be > 0. Create the payment, then `settle`.
 2. `send(from, to, amount, max_charge, window, relayer) -> BytesN<32>`: `from` signs. Same thing for a sender already on Stellar. `to` must not be Portico or the USDC contract.
 3. `settle` (internal): `try_transfer` the USDC to the recipient. Success: Delivered. Failure: stays Waiting, then `set_up`. A failed delivery or setup never reverts a landing.
-4. `set_up` (internal, at most once per payment, only for G recipients): `have` = 0 if the account does not exist, else its XLM balance. `need = TARGET_XLM - have`; nothing to do if `need <= 0`. `charge = ceil((need + TIP_XLM) * price * 1.05)`. Skip, without failing, when: the price is missing, not positive, in the future or older than MAX_PRICE_AGE; the contract's XLM balance is below `need + TIP_XLM`; `charge > max_charge`; `charge >= amount`. Otherwise send `need` XLM to the recipient (this creates the account), `TIP_XLM` to `relayer` with `try_transfer` (if it fails the tip stays in the float), move `charge` from the payment to `till`.
+4. `set_up` (internal, at most once per payment, only for G recipients): `have` = 0 if the account does not exist, else its XLM balance. `need = TARGET_XLM - have`; nothing to do if `need <= 0`. `charge = ceil((need + tip) * price * 1.05)`. Skip, without failing, when: the price is missing, not positive, in the future or older than MAX_PRICE_AGE; the contract's XLM balance is below `need + tip`; `charge > max_charge`; `charge >= amount`. Otherwise send `need` XLM to the recipient (this creates the account), `tip` to `relayer` with `try_transfer` (if it fails the tip stays in the float), move `charge` from the payment to `till`.
 5. `activate(id, relayer)`: retry `set_up` for a Waiting payment that has not been set up. Errors if nothing was done.
 6. `claim(id) -> i128`: the recipient signs. Calls `usdc.trust(to)` then delivers. This is the single signature.
 7. `deliver(id) -> i128`: no signature. Works once the recipient can hold USDC. Only ever pays `to`.
 8. `refund(id)`: only Waiting, and only when `now >= deadline` (or no recipient). `Stellar(from)`: transfer back. `Cctp(domain, refund_to)`: `messenger.deposit_for_burn(self, amount, domain, refund_to, usdc, zero destination caller, max_fee, 2000)`, with `max_fee` 0 unless the messenger has a minimum fee. CCTP has 6 decimals, so up to 0.0000009 USDC of dust moves to `till`.
 9. `refill(from, xlm_amount) -> i128`: `from` signs. Anyone sells XLM to Portico for USDC out of `till` at oracle price x 1.05, rounded down. Errors if the price is stale or `till` is too small.
-10. Views: `payment(id) -> Option<Payment>`, `quote(to, amount) -> Quote { need_xlm, charge, receive, price, price_time, can_set_up }`, `stats() -> { float_xlm, till }`.
+10. Views: `payment(id) -> Option<Payment>`, `quote(to, amount) -> Quote { need_xlm, charge, receive, price, price_time, can_set_up }`, `stats() -> { float_xlm, till, tip }`.
 
 A claim after the deadline still works until somebody refunds.
 
@@ -72,13 +72,13 @@ Donations: XLM sent to the contract joins the float for good.
 |---|---|---|---|
 | Recipient can already hold USDC | full amount | done | nothing |
 | C recipient | full amount | done | nothing |
-| New account, claimed | amount - charge, plus 2 XLM | done | 0.1 XLM |
-| New account, trustline opened elsewhere, then `deliver` | same | done | 0.1 XLM |
-| Existing account, low XLM, no trustline | amount - smaller charge, topped up to 2 XLM | done | 0.1 XLM |
+| New account, claimed | amount - charge, plus 2 XLM | done | the tip |
+| New account, trustline opened elsewhere, then `deliver` | same | done | the tip |
+| Existing account, low XLM, no trustline | amount - smaller charge, topped up to 2 XLM | done | the tip |
 | Existing account with 2 XLM or more, no trustline | full amount after claim | done | nothing |
-| Set up, never claimed | keeps the XLM | amount - charge back | 0.1 XLM |
+| Set up, never claimed | keeps the XLM | amount - charge back | the tip |
 | Not set up (stale price, empty float, charge over max, payment too small), never claimed | nothing | full amount back | nothing |
-| Same, later `activate`d | as a new account | done | 0.1 XLM |
+| Same, later `activate`d | as a new account | done | the tip |
 | Bad hook data | nothing | full amount back, at once | nothing |
 | Late claim before anyone refunds | paid | done | as above |
 

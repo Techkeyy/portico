@@ -62,6 +62,7 @@ pub struct Quote {
 pub struct Stats {
     pub float_xlm: i128,
     pub till: i128,
+    pub tip: i128,
 }
 
 #[contracttype]
@@ -71,6 +72,7 @@ pub enum Key {
     Usdc,
     Xlm,
     Oracle,
+    Tip,
     Counter,
     Till,
     Payment(BytesN<32>),

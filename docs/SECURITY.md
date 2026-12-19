@@ -1,6 +1,6 @@
 # Security pass before deployment
 
-2026-12-19. Our own review, not an outside audit. Wasm hash `52299e4ff224a4a92d141edb0bc0c5a38f91057e21ba2b97a954c088642c07c1`, built with stellar CLI 30.1.0.
+2026-12-19. Our own review, not an outside audit. Wasm hash `8250e78098e7b50572ae37c7c8521f61e2bb10fe61039163dbfbd393c212ed08`, built with stellar CLI 30.1.0.
 
 **Open findings that could lose a user's waiting money: none known.**
 
@@ -20,3 +20,5 @@
 Accepted limits are listed at the end of [SPEC.md](SPEC.md).
 
 The tests use Stellar's real token contract, and mocks for Circle and Reflector. Live behaviour with the real ones is proven separately, by transactions.
+
+**Found on the first live deployment and fixed:** every landing prepaid 180 days of storage and cost its submitter about 0.78 XLM against a 0.1 XLM tip, so nobody outside the project would have had a reason to submit one. A payment now prepays storage until one day past its deadline, and the tip is set at deployment from the measured cost.

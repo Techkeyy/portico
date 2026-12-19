@@ -22,6 +22,8 @@ const MIN_WINDOW: u32 = 600;
 const MAX_WINDOW: u32 = 30 * 86400;
 // CCTP "standard" finality, the cheapest way back.
 const REFUND_FINALITY: u32 = 2000;
+// Ledgers close about every 5 s; assuming 4 keeps storage ahead of the deadline.
+const MIN_LEDGER_SECS: u64 = 4;
 
 #[contractclient(name = "TransmitterClient")]
 pub trait Transmitter {
@@ -56,9 +58,10 @@ fn xlm(e: &Env) -> token::TokenClient<'_> {
     token::TokenClient::new(e, &addr(e, Key::Xlm))
 }
 
-fn bump_instance(e: &Env) {
-    let max = e.storage().max_ttl();
-    e.storage().instance().extend_ttl(max, max);
+/// XLM that repays whoever submits a landing. Set once at deployment, because
+/// storage prices differ between networks.
+fn tip(e: &Env) -> i128 {
+    e.storage().instance().get(&Key::Tip).unwrap()
 }
 
 fn till(e: &Env) -> i128 {
@@ -67,7 +70,6 @@ fn till(e: &Env) -> i128 {
 
 fn set_till(e: &Env, v: i128) {
     e.storage().instance().set(&Key::Till, &v);
-    bump_instance(e);
 }
 
 fn load(e: &Env, id: &BytesN<32>) -> Payment {
@@ -78,10 +80,18 @@ fn load(e: &Env, id: &BytesN<32>) -> Payment {
 }
 
 fn save(e: &Env, id: &BytesN<32>, p: &Payment) {
-    let k = Key::Payment(id.clone());
-    e.storage().persistent().set(&k, p);
-    let max = e.storage().max_ttl();
-    e.storage().persistent().extend_ttl(&k, max, max);
+    e.storage().persistent().set(&Key::Payment(id.clone()), p);
+}
+
+/// Save a new payment and prepay its storage until a day past the deadline.
+/// The submitter pays this rent, so it buys no more than the payment needs.
+/// An entry that outlives it is archived, not lost: the next call restores it.
+fn save_new(e: &Env, id: &BytesN<32>, p: &Payment) {
+    save(e, id, p);
+    let secs = p.deadline - e.ledger().timestamp() + 86400;
+    let ledgers = (secs / MIN_LEDGER_SECS) as u32;
+    let ttl = ledgers.min(e.storage().max_ttl());
+    e.storage().persistent().extend_ttl(&Key::Payment(id.clone()), ttl, ttl);
 }
 
 fn waiting(e: &Env, id: &BytesN<32>) -> Payment {
@@ -131,7 +141,8 @@ fn set_up(e: &Env, id: &BytesN<32>, p: &mut Payment, relayer: &Address) -> bool 
     if need <= 0 {
         return false;
     }
-    let cost = need + pricing::TIP_XLM;
+    let tip = tip(e);
+    let cost = need + tip;
     let Some(price) = pricing::fresh(e) else { return false };
     let Some(charge) = pricing::usdc_for_xlm(cost, price, true) else { return false };
     if native.balance(&me) < cost || charge > p.max_charge || charge >= p.amount {
@@ -142,7 +153,7 @@ fn set_up(e: &Env, id: &BytesN<32>, p: &mut Payment, relayer: &Address) -> bool 
         return false;
     }
     // If the tip fails it stays in the float.
-    let _ = native.try_transfer(&me, relayer, &pricing::TIP_XLM);
+    let _ = native.try_transfer(&me, relayer, &tip);
     p.amount -= charge;
     p.charge = charge;
     set_till(e, till(e) + charge);
@@ -173,16 +184,23 @@ impl Portico {
         usdc: Address,
         xlm: Address,
         oracle: Address,
+        tip: i128,
     ) {
+        if tip < 0 {
+            panic_with_error!(&e, Error::BadAmount);
+        }
         let s = e.storage().instance();
         s.set(&Key::Transmitter, &transmitter);
         s.set(&Key::Messenger, &messenger);
         s.set(&Key::Usdc, &usdc);
         s.set(&Key::Xlm, &xlm);
         s.set(&Key::Oracle, &oracle);
+        s.set(&Key::Tip, &tip);
         s.set(&Key::Counter, &0u64);
         s.set(&Key::Till, &0i128);
-        bump_instance(&e);
+        // The deployer prepays the contract itself; anyone can extend it later.
+        let max = e.storage().max_ttl();
+        s.extend_ttl(max, max);
     }
 
     /// Anyone submits a Circle message; the minted USDC becomes a payment.
@@ -223,7 +241,7 @@ impl Portico {
         if to.is_some() {
             settle(&e, &id, &mut p, &relayer);
         }
-        save(&e, &id, &p);
+        save_new(&e, &id, &p);
         id
     }
 
@@ -249,7 +267,6 @@ impl Portico {
 
         let n: u64 = e.storage().instance().get(&Key::Counter).unwrap();
         e.storage().instance().set(&Key::Counter, &(n + 1));
-        bump_instance(&e);
         let mut seed = Bytes::from_slice(&e, b"portico");
         seed.extend_from_array(&n.to_be_bytes());
         let id: BytesN<32> = e.crypto().sha256(&seed).to_bytes();
@@ -265,7 +282,7 @@ impl Portico {
         };
         Landed { id: id.clone(), recipient: Some(to), amount }.publish(&e);
         settle(&e, &id, &mut p, &relayer);
-        save(&e, &id, &p);
+        save_new(&e, &id, &p);
         id
     }
 
@@ -373,13 +390,13 @@ impl Portico {
         let price = raw.clone().filter(|p| pricing::usable(&e, p)).map(|p| p.price);
         let charge = match price {
             Some(pr) if need > 0 => {
-                pricing::usdc_for_xlm(need + pricing::TIP_XLM, pr, true).unwrap_or(0)
+                pricing::usdc_for_xlm(need + tip(&e), pr, true).unwrap_or(0)
             }
             _ => 0,
         };
         let can_set_up = charge > 0
             && charge < amount
-            && xlm(&e).balance(&e.current_contract_address()) >= need + pricing::TIP_XLM;
+            && xlm(&e).balance(&e.current_contract_address()) >= need + tip(&e);
         Quote {
             need_xlm: need,
             charge,
@@ -391,6 +408,10 @@ impl Portico {
     }
 
     pub fn stats(e: Env) -> Stats {
-        Stats { float_xlm: xlm(&e).balance(&e.current_contract_address()), till: till(&e) }
+        Stats {
+            float_xlm: xlm(&e).balance(&e.current_contract_address()),
+            till: till(&e),
+            tip: tip(&e),
+        }
     }
 }

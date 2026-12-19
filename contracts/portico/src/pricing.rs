@@ -2,7 +2,6 @@ use crate::types::Key;
 use soroban_sdk::{contractclient, contracttype, Address, Env, Symbol};
 
 pub const TARGET_XLM: i128 = 2_0000000;
-pub const TIP_XLM: i128 = 1000000;
 pub const MARKUP_BPS: i128 = 10500;
 pub const MAX_PRICE_AGE: u64 = 1800;
 

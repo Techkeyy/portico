@@ -4,7 +4,6 @@ use crate::{Error, Origin, Status};
 use soroban_sdk::{testutils::Address as _, Address};
 
 const CHARGE_NEW: i128 = 2_205_000; // (2 + 0.1) XLM at 0.10 USD, plus 5%
-const TIP: i128 = 1_000_000;
 const AMOUNT6: u128 = 10_000_000; // 10 USDC as CCTP carries it
 const AMOUNT: i128 = 100_000_000; // the same, 7 decimals
 const WEEK: u64 = 7 * 86400;
