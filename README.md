@@ -49,7 +49,7 @@ The missing 0.28 USDC paid for the 2 XLM that opened the account, and for landin
 2. **Land.** Anyone submits Circle's signed message to `land`. If the recipient can already hold USDC, they are paid at once.
 3. **Set up.** If not, Portico sends them 2 XLM, which creates the account, and takes that XLM's price out of the payment, using the Reflector price. The XLM belongs to the recipient.
 4. **Claim.** The recipient signs `claim` once. It opens the USDC line and pays them in the same transaction.
-5. **Or go back.** After the deadline, anyone can call `refund`. Portico burns the USDC on Stellar and Circle mints it to the sender's address on Base.
+5. **Or go back.** After the deadline, anyone can call `refund`. Our server checks for unclaimed payments once a day and does it for you. Portico burns the USDC on Stellar and Circle mints it to the sender's address on Base.
 
 This became possible in 2026. [CAP-73](https://github.com/stellar/stellar-protocol/blob/master/core/cap-0073.md) lets a contract create an account and open a trustline, and CCTP arrived on Stellar. A Stellar transaction can hold only one contract call, so the older sponsored-account method cannot share a transaction with a CCTP landing.
 

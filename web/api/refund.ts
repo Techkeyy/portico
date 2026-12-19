@@ -37,20 +37,24 @@ export async function POST(req: Request): Promise<Response> {
     if (can === "early") return json({ error: "The claim window is still open.", deadline: p.deadline }, 409);
     if (p.amount < MIN_RELAY) return bad(`This payment is under ${fmtStellar(MIN_RELAY)} USDC, which is too small for Portico to submit for you. Anyone can still submit the refund themselves.`, 422);
     if (!perIp(clientIp(req)) || !global("all")) return bad("Too many refunds right now. Try again later.", 429);
-    if (can === "yes") {
-      const relayer = keypairSigner(Keypair.fromSecret(env("RELAYER_STELLAR_SECRET")));
-      const done = await refund(body.id, relayer);
-      if (p.origin.kind === "stellar") return json({ status: "refunded", stellarTx: done.hash });
-      return finish(p, body.id, done.hash);
-    }
-    if (p.origin.kind === "stellar") return json({ status: "refunded" });
-    // Already refunded on Stellar: find the transaction ourselves, or use the one the caller pasted.
-    const stellarTx = (await findRefundTx(body.id).catch(() => null)) ?? (typeof body.refundTx === "string" ? body.refundTx : null);
-    if (!stellarTx) return json({ status: "refunded", note: "The refund transaction is too old to look up. Pass refundTx to finish the Base side." }, 202);
-    return finish(p, body.id, stellarTx);
+    return await sendBack(body.id, p, typeof body.refundTx === "string" ? body.refundTx : null);
   } catch (e) {
     return bad(explainError(e), 502);
   }
+}
+
+/** Refund a payment that can go back, or finish the Base side of one that already left Stellar. Used by the daily sweep too. */
+export async function sendBack(id: string, p: Payment, givenTx: string | null = null): Promise<Response> {
+  if (p.status === "Waiting") {
+    const done = await refund(id, keypairSigner(Keypair.fromSecret(env("RELAYER_STELLAR_SECRET"))));
+    if (p.origin.kind === "stellar") return json({ status: "refunded", stellarTx: done.hash });
+    return finish(p, id, done.hash);
+  }
+  if (p.origin.kind === "stellar") return json({ status: "refunded" });
+  // Already refunded on Stellar: find the transaction ourselves, or use the one the caller pasted.
+  const stellarTx = (await findRefundTx(id).catch(() => null)) ?? givenTx;
+  if (!stellarTx) return json({ status: "refunded", note: "The refund transaction is too old to look up. Pass refundTx to finish the Base side." }, 202);
+  return finish(p, id, stellarTx);
 }
 
 /** Wait briefly for Circle, check the message is Portico's refund of this payment, then mint on Base. */

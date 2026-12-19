@@ -326,7 +326,7 @@ function Night() {
             <div className="sky-say" aria-live="polite">
               <h3>{night ? "The window has closed." : `Day ${day} of ${WINDOW_DAYS}, ${sw}.`}</h3>
               {night ? (
-                <p>Anyone can send the parcel back to the sender. A claim made before that still works. What the setup already spent is not returned: that XLM stays with the recipient, so the sender gets the payment back minus the setup charge. If the setup never happened, the sender gets everything back.</p>
+                <p>Anyone can send the parcel back to the sender, and our server checks once a day and does it. A claim made before that still works. What the setup already spent is not returned: that XLM stays with the recipient, so the sender gets the payment back minus the setup charge. If the setup never happened, the sender gets everything back.</p>
               ) : (
                 <p>The recipient can claim with one signature. Until the deadline nothing can send the money back, not even us.</p>
               )}
@@ -360,7 +360,7 @@ function Trust() {
           <div className="trio">
             <div className="card plain"><h4>Circle's confirmation</h4><p>Portico believes Circle when it says the USDC was burned on Base.</p></div>
             <div className="card plain"><h4>Reflector's price</h4><p>The setup charge uses Reflector's XLM price. If the price is old or missing, Portico skips the setup and the money waits in full.</p></div>
-            <div className="card plain"><h4>Somebody submitting</h4><p>Someone has to send the transactions. Anyone can. We run a relayer that does it by default, and it is paid a small tip.</p></div>
+            <div className="card plain"><h4>Somebody submitting</h4><p>Someone has to send the transactions. Anyone can. We run a relayer that does it by default, and opening an account pays it a small tip.</p></div>
           </div>
           <p className="src">One more honest limit: a recipient can keep the XLM from the setup and never claim.</p>
         </Reveal>

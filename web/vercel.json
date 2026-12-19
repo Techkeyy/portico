@@ -4,7 +4,7 @@
     "api/land.ts": { "maxDuration": 60 },
     "api/refund.ts": { "maxDuration": 60 },
     "api/practice.ts": { "maxDuration": 60 },
-    "api/sweep.ts": { "maxDuration": 60 }
+    "api/sweep.ts": { "maxDuration": 300 }
   },
   "rewrites": [{ "source": "/((?!api/).*)", "destination": "/index.html" }]
 }
