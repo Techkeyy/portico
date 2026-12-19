@@ -34,7 +34,7 @@ export function keypairSigner(kp: Keypair): Signer {
 
 // ---------- ids and values ----------
 
-export const bytes32 = (hex: string) => xdr.ScVal.scvBytes(hexToBytes(hex) as unknown as Buffer);
+export const bytes32 = (hex: string) => xdr.ScVal.scvBytes(hexToBytes(hex) as never);
 export const i128 = (v: bigint) => nativeToScVal(v, { type: "i128" });
 export const addr = (a: string) => Address.fromString(a).toScVal();
 
@@ -127,9 +127,9 @@ export async function readQuote(to: string, amount: bigint): Promise<Quote> {
   return parseQuote(await view(need(), "quote", addr(to), i128(amount)));
 }
 
-export async function readStats(): Promise<{ floatXlm: bigint; till: bigint }> {
+export async function readStats(): Promise<{ floatXlm: bigint; till: bigint; tip: bigint }> {
   const o = (await view(need(), "stats")) as Record<string, unknown>;
-  return { floatXlm: BigInt(o.float_xlm as bigint), till: BigInt(o.till as bigint) };
+  return { floatXlm: BigInt(o.float_xlm as bigint), till: BigInt(o.till as bigint), tip: BigInt(o.tip as bigint) };
 }
 
 // ---------- address status ----------
@@ -203,24 +203,37 @@ async function submit(signer: Signer, op: xdr.Operation): Promise<{ hash: string
   throw new Error("Stellar is busy. Try again in a moment.");
 }
 
+export type PaymentTxs = { landed: string | null; delivered: string | null; refunded: string | null };
+
+/** One getEvents call scans about 10000 ledgers at most and returns nothing, without an error, beyond that. */
+const EVENT_SPAN = 9_000;
+
 /**
- * The transaction that refunded a payment, from the contract's `refunded` event
- * (topics: Symbol "refunded", id; see contracts/portico/src/types.rs, struct Refunded).
- * Soroban RPC keeps events for a limited time only (days on testnet), so an old refund returns null.
- * Callers keep a pasted refund transaction hash as the fallback.
+ * The Stellar transactions of a payment, read from the contract's events (name, id, ...).
+ * Walks back from now in slices until it meets `until`. The RPC keeps about seven days of events,
+ * so anything older is null: not found, not "did not happen".
  */
-export async function findRefundTx(id: string): Promise<string | null> {
+export async function paymentTxs(id: string, until: keyof PaymentTxs = "landed"): Promise<PaymentTxs> {
   const s = server();
-  const health = await s.getHealth();
-  const latest = (await s.getLatestLedger()).sequence;
-  const start = Math.max(health.oldestLedger ?? 1, latest - 100_000, 1);
-  const r = await s.getEvents({
-    startLedger: start,
-    filters: [{ type: "contract", contractIds: [need()], topics: [[xdr.ScVal.scvSymbol("refunded").toXDR("base64"), bytes32(assertId(id)).toXDR("base64")]] }],
-    limit: 5,
-  });
-  return r.events[0]?.txHash ?? null;
+  const [health, latest] = await Promise.all([s.getHealth(), s.getLatestLedger()]);
+  const oldest = Math.max(health.oldestLedger ?? 1, 1) + 10; // the oldest ledger moves while we read
+  const topic = bytes32(assertId(id)).toXDR("base64");
+  const out: PaymentTxs = { landed: null, delivered: null, refunded: null };
+  for (let end = latest.sequence; end > oldest && !out[until]; end -= EVENT_SPAN) {
+    const r = await s.getEvents({
+      startLedger: Math.max(oldest, end - EVENT_SPAN),
+      filters: [{ type: "contract", contractIds: [need()], topics: [["*", topic, "**"]] }],
+      limit: 20,
+    });
+    for (const e of r.events) {
+      const name = String(scValToNative(e.topic[0]));
+      if (name === "landed" || name === "delivered" || name === "refunded") out[name] ??= e.txHash;
+    }
+  }
+  return out;
 }
+
+export const findRefundTx = async (id: string): Promise<string | null> => (await paymentTxs(id, "refunded")).refunded;
 
 const call = (fn: string, ...args: xdr.ScVal[]) => new Contract(need()).call(fn, ...args);
 

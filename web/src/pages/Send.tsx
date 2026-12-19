@@ -1,91 +1,336 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Hex } from "viem";
 import { connectEvm, discoverWallets, evmBalances, planBurn, sendBurn, type EvmWallet } from "../lib/base";
-import { fmtBase, fmtStellar, parseUnits } from "../lib/amounts";
+import { fmtBase, fmtStellar, formatUnits, parseUnits } from "../lib/amounts";
+import { MIN_RELAY, portico } from "../lib/config";
 import { explainError } from "../lib/errors";
-import { portico } from "../lib/config";
-import { practiceAddress } from "../lib/practice";
-import { addressStatus, readQuote, type AddressStatus, type Quote } from "../lib/stellar";
+import { forgetPractice, practiceAddress } from "../lib/practice";
+import { addressStatus, readQuote, type AddressStatus } from "../lib/stellar";
 import { navigate } from "../router";
+import { loadPrice, setupCharge, type Price } from "../sim";
+import { Header } from "../ui/Header";
+import { Machine, type MachineProps } from "../ui/Machine";
+import { Action, CopyButton, Legend, money, shortAddr } from "../ui/bits";
+
+type Door = "practice" | "wallet";
+type Status = AddressStatus | "checking" | "error" | "empty";
+
+const STATUS_WORDS: Record<Status, { text: string; tone: "ok" | "info" | "bad" | "wait" }> = {
+  empty: { text: "Paste a Stellar address. It starts with G.", tone: "info" },
+  checking: { text: "Checking the address on Stellar...", tone: "wait" },
+  error: { text: "Could not check this address. Check your connection and try again.", tone: "bad" },
+  invalid: { text: "That is not a Stellar address. It starts with G and has 56 letters and numbers.", tone: "bad" },
+  missing: { text: "Never used. Portico will open this account out of the payment.", tone: "ok" },
+  no_usdc: { text: "This account exists but cannot hold USDC yet. The recipient opens that with one signature.", tone: "ok" },
+  ready: { text: "This account can already hold USDC. The money goes straight to it and nothing is charged.", tone: "ok" },
+  contract: { text: "This is a contract address. The money goes straight to it.", tone: "ok" },
+};
+
+function useStatus(address: string): Status {
+  const [s, setS] = useState<Status>("empty");
+  useEffect(() => {
+    const a = address.trim();
+    if (!a) return setS("empty");
+    if (!/^[GC][A-Z2-7]{55}$/.test(a)) return setS(a.length >= 10 ? "invalid" : "empty");
+    setS("checking");
+    let live = true;
+    addressStatus(a).then((r) => live && setS(r), () => live && setS("error"));
+    return () => {
+      live = false;
+    };
+  }, [address]);
+  return s;
+}
+
+type Est = { charge: bigint; receive: bigint; canSetUp: boolean; live: boolean; min: bigint } | null;
+
+/** The contract's own quote when it is deployed, otherwise the same formula on Reflector's price. */
+function useQuote(status: Status, address: string, amount7: bigint | null): Est {
+  const [price, setPrice] = useState<Price | null>(null);
+  const [est, setEst] = useState<Est>(null);
+  useEffect(() => void loadPrice().then(setPrice), []);
+  useEffect(() => {
+    setEst(null);
+    if (amount7 === null || (status !== "missing" && status !== "no_usdc")) return;
+    let live = true;
+    const t = setTimeout(async () => {
+      if (portico()) {
+        try {
+          const q = await readQuote(address, amount7);
+          if (live) return setEst({ charge: q.charge, receive: q.receive, canSetUp: q.canSetUp, live: true, min: q.charge });
+        } catch {
+          /* fall back to the estimate */
+        }
+      }
+      if (live && price) {
+        const charge = setupCharge(price.price);
+        const ok = charge < amount7;
+        setEst({ charge: ok ? charge : 0n, receive: ok ? amount7 - charge : 0n, canSetUp: ok, live: false, min: charge });
+      }
+    }, 250);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [status, address, amount7, price]);
+  return est;
+}
+
+const WINDOWS: [number, string][] = [
+  [600, "10 minutes (for testing)"],
+  [86400, "1 day"],
+  [259200, "3 days"],
+  [604800, "7 days (the usual)"],
+  [2592000, "30 days"],
+];
 
 export function Send() {
-  const [wallets, setWallets] = useState<EvmWallet[]>([]);
+  const [door, setDoor] = useState<Door>("practice");
+  return (
+    <>
+      <Header />
+      <main className="appmain">
+        <div className="wrap">
+          <h1 className="apph">Send a payment</h1>
+          <p className="appsub">Pay a Stellar address that has never been used. Pick a door.</p>
+          <div role="tablist" aria-label="How to try it" className="door-tabs two">
+            <button role="tab" type="button" id="d-practice" aria-selected={door === "practice"} aria-controls="d-panel" tabIndex={door === "practice" ? 0 : -1} onClick={() => setDoor("practice")}>
+              <b>Try it with test money</b><span>No wallet needed</span>
+            </button>
+            <button role="tab" type="button" id="d-wallet" aria-selected={door === "wallet"} aria-controls="d-panel" tabIndex={door === "wallet" ? 0 : -1} onClick={() => setDoor("wallet")}>
+              <b>Use my wallet</b><span>USDC on Base Sepolia</span>
+            </button>
+          </div>
+          <div id="d-panel" role="tabpanel" aria-labelledby={`d-${door}`}>
+            {door === "practice" ? <Practice /> : <WalletDoor />}
+          </div>
+        </div>
+      </main>
+    </>
+  );
+}
+
+function Preview({ status, sent, est }: { status: Status; sent: bigint | null; est: Est }) {
+  const lit = status === "no_usdc" || status === "ready" || status === "contract";
+  const columns = status === "ready" || status === "contract" ? 2 : lit ? 1 : 0;
+  const props: MachineProps = { columns, lamp: lit, parcel: "far", door: "shut", sky: 0.1, label: lit ? "The address exists, so the lamp is lit." : "The address does not exist yet, so the lamp is off." };
+  return (
+    <aside className="side" aria-label="Preview">
+      <div className="mcard"><Machine {...props} /></div>
+      <Legend columns={columns} lamp={lit} />
+      <div className="readouts">
+        <div><span className="rl">Sent</span><b className="num">{sent === null ? "..." : money(sent)}<small> USDC</small></b></div>
+        <div><span className="rl">Setup</span><b className="num">{est ? money(est.charge, "up") : status === "ready" || status === "contract" ? "None" : "..."}</b></div>
+        <div className="got"><span className="rl">Received</span><b className="num">{est ? money(est.canSetUp ? est.receive : 0n) : status === "ready" || status === "contract" ? (sent === null ? "..." : money(sent)) : "..."}</b></div>
+      </div>
+      <p className="hint">{est ? (est.live ? "Quote from the Portico contract." : "Estimated from Reflector's price. The contract's own quote replaces this once it is live.") : "The numbers appear once the address is checked."}</p>
+    </aside>
+  );
+}
+
+/* ---------- door 1: test money ---------- */
+
+function Practice() {
+  const [addr, setAddr] = useState(() => practiceAddress());
+  const status = useStatus(addr);
+  const est = useQuote(status, addr, 10_000_000n);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const send = async () => {
+    setBusy(true);
+    setMsg("Sending 1 test USDC from Base. This takes a moment.");
+    try {
+      const r = await fetch("/api/practice", { method: "POST", body: JSON.stringify({ to: addr }) });
+      const j = (await r.json()) as { burn?: string; error?: string };
+      if (r.ok && j.burn) return navigate(`/pay/${j.burn}`);
+      setMsg(j.error ?? "That did not work. Try again in a moment.");
+    } catch (e) {
+      setMsg(explainError(e));
+    }
+    setBusy(false);
+  };
+  const fresh = () => {
+    forgetPractice();
+    setAddr(practiceAddress());
+  };
+  const why = !portico()
+    ? "Portico's contract is not live on testnet yet, so practice payments are switched off in this build."
+    : status === "checking" ? "Checking your practice address first."
+    : status !== "missing" ? "Practice payments go to a new address only. Make a new practice address below."
+    : null;
+  return (
+    <div className="appgrid">
+      <div className="panel">
+        <section className="step open" aria-labelledby="p1">
+          <h2 id="p1"><span className="sn">1</span>Who gets it</h2>
+          <p>You play both sides. This is a throwaway Stellar address kept only in this browser. It has never been used, which is exactly what Portico is for.</p>
+          <p className="addrline"><code>{shortAddr(addr)}</code><CopyButton text={addr} label="practice address" /></p>
+          <p className={`status ${STATUS_WORDS[status].tone}`} role="status">{STATUS_WORDS[status].text}</p>
+          {status !== "missing" && status !== "checking" && <button type="button" className="btn ghost sm" onClick={fresh}>Make a new practice address</button>}
+        </section>
+        <section className="step open" aria-labelledby="p2">
+          <h2 id="p2"><span className="sn">2</span>How much</h2>
+          <p>Practice payments are always <b>1 test USDC</b>. It is test money with no value.</p>
+          <p className="muted">{est ? `The setup takes about ${money(est.charge, "up")} USDC, so ${money(est.receive)} USDC waits for you.` : "The setup cost appears once your address is checked."}</p>
+        </section>
+        <section className="step open" aria-labelledby="p3">
+          <h2 id="p3"><span className="sn">3</span>Send it</h2>
+          <p>We send the test USDC from Base. Then you claim it on the next page with one signature, from the practice key in this browser.</p>
+          <Action onClick={send} why={busy ? "Sending, one moment." : why}>{busy ? "Sending..." : "Send 1 test USDC to myself"}</Action>
+          <p className="live" role="status" aria-live="polite">{msg}</p>
+        </section>
+      </div>
+      <Preview status={status} sent={10_000_000n} est={est} />
+    </div>
+  );
+}
+
+/* ---------- door 2: my wallet ---------- */
+
+function WalletDoor() {
+  const [wallets, setWallets] = useState<EvmWallet[] | null>(null);
   const [w, setW] = useState<EvmWallet | null>(null);
   const [acct, setAcct] = useState<Hex | null>(null);
   const [bal, setBal] = useState<{ usdc: bigint; eth: bigint } | null>(null);
+  const [step, setStep] = useState(1);
   const [to, setTo] = useState("");
   const [amt, setAmt] = useState("5");
-  const [st, setSt] = useState<AddressStatus | null>(null);
-  const [quote, setQuote] = useState<Quote | null>(null);
+  const [maxSetup, setMaxSetup] = useState("");
+  const [touched, setTouched] = useState(false);
+  const [win, setWin] = useState(604800);
+  const [refundTo, setRefundTo] = useState("");
   const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const target = to.trim();
+  const status = useStatus(target);
+  const amount6 = useMemo(() => { try { const v = parseUnits(amt, 6); return v > 0n ? v : null; } catch { return null; } }, [amt]);
+  const amount7 = amount6 === null ? null : amount6 * 10n;
+  const est = useQuote(status, target, amount7);
 
   useEffect(() => void discoverWallets().then(setWallets), []);
   useEffect(() => {
-    setSt(null);
-    setQuote(null);
-    const t = to.trim();
-    if (!t) return;
-    addressStatus(t).then(setSt, () => setSt(null));
-    if (portico()) {
-      try {
-        readQuote(t, parseUnits(amt, 6) * 10n).then(setQuote, () => setQuote(null));
-      } catch {
-        /* amount not valid yet */
-      }
-    }
-  }, [to, amt]);
+    if (est && !touched && est.charge > 0n) setMaxSetup(formatUnits(est.charge * 2n, 7, 2));
+  }, [est, touched]);
 
-  const connect = async (x: EvmWallet) => {
+  const connect = useCallback(async (x: EvmWallet) => {
     try {
+      setMsg("");
       const a = await connectEvm(x);
       setW(x);
       setAcct(a);
       setBal(await evmBalances(a));
-      setMsg("");
     } catch (e) {
       setMsg(explainError(e));
     }
-  };
+  }, []);
+
+  const goes = status === "missing" || status === "no_usdc" || status === "ready" || status === "contract";
+  const whyWho = !target ? "Paste the recipient's Stellar address first." : status === "checking" ? "Checking the address." : !goes ? STATUS_WORDS[status].text : null;
+  const maxOk = (() => { try { return parseUnits(maxSetup || "0", 7); } catch { return null; } })();
+  const needsSetup = status === "missing";
+  const tooSmall = needsSetup && est !== null && !est.canSetUp;
+  const whyHow =
+    amount6 === null ? "Enter an amount above zero, like 5 or 12.50."
+    : maxOk === null ? "Enter the most the setup may take as a number, like 1.00."
+    : tooSmall ? `This is too small to cover its own setup. Send more than ${money(est?.min ?? 0n, "up")} USDC.`
+    : needsSetup && est === null ? "Working out the setup cost."
+    : needsSetup && est && maxOk < est.charge ? `The setup takes ${money(est.charge, "up")} USDC, which is more than your limit. Raise the limit.`
+    : refundTo && !/^0x[0-9a-fA-F]{40}$/.test(refundTo.trim()) ? "The refund address must be a Base address starting with 0x."
+    : null;
+  const whyPay =
+    !portico() ? "Portico's contract is not live on testnet yet, so payments are switched off in this build."
+    : !acct ? "Connect your Base wallet first."
+    : bal && amount6 !== null && bal.usdc < amount6 ? `You have ${fmtBase(bal.usdc)} USDC on Base, which is less than this payment.`
+    : bal && bal.eth === 0n ? "Your wallet has no ETH on Base Sepolia for the network fee."
+    : busy ? "Waiting for your wallet."
+    : null;
 
   const pay = async () => {
-    if (!w || !acct) return;
+    if (!w || !acct || amount6 === null || maxOk === null) return;
+    setBusy(true);
     try {
-      setMsg("Preparing...");
-      const amount6 = parseUnits(amt, 6);
-      const plan = await planBurn({ to: to.trim(), amount6, maxCharge7: quote ? quote.charge * 2n : 0n });
-      setMsg("Confirm in your wallet...");
+      setMsg("Preparing the payment...");
+      const plan = await planBurn({ to: target, amount6, maxCharge7: needsSetup ? maxOk : 0n, window: win, refundEvm: refundTo.trim() || null });
+      setMsg("Confirm in your wallet.");
       navigate(`/pay/${await sendBurn(w, acct, plan)}`);
     } catch (e) {
       setMsg(explainError(e));
+      setBusy(false);
     }
   };
 
-  const practice = async () => {
-    const me = practiceAddress();
-    setTo(me);
-    setMsg("Asking for 1 test USDC to your practice address...");
-    const r = await fetch("/api/practice", { method: "POST", body: JSON.stringify({ to: me }) });
-    const j = await r.json();
-    if (r.ok) navigate(`/pay/${j.burn}`);
-    else setMsg(j.error);
-  };
+  const sum = (n: number, title: string, text: string) => (
+    <div className="stepsum">
+      <h2><span className="sn done">{n}</span>{title}</h2>
+      <p>{text}</p>
+      <button type="button" className="btn quiet" onClick={() => setStep(n)}>Change</button>
+    </div>
+  );
 
   return (
-    <section>
-      <h1>Send</h1>
-      {!acct && wallets.map((x) => <button key={x.uuid} onClick={() => connect(x)}>Connect {x.name}</button>)}
-      {!acct && wallets.length === 0 && <p>No Base wallet found in this browser.</p>}
-      {acct && <p>Base: {acct} | USDC {bal ? fmtBase(bal.usdc) : "..."}</p>}
-      <p>
-        <input value={to} onChange={(e) => setTo(e.target.value)} placeholder="Recipient Stellar address" size={60} />
-      </p>
-      <p>
-        <input value={amt} onChange={(e) => setAmt(e.target.value)} size={10} /> USDC
-      </p>
-      {st && <p>Recipient address: {st}</p>}
-      {quote && <p>Setup takes {fmtStellar(quote.charge)} USDC; recipient gets {fmtStellar(quote.receive)}. Can set up: {String(quote.canSetUp)}</p>}
-      <button disabled={!acct || !to} onClick={pay}>Pay</button> <button onClick={practice}>Practice: send me 1 test USDC</button>
-      <p>{msg}</p>
-    </section>
+    <div className="appgrid">
+      <div className="panel">
+        {step === 1 ? (
+          <section className="step open" aria-labelledby="w1">
+            <h2 id="w1"><span className="sn">1</span>Who gets it</h2>
+            <label htmlFor="to" className="fl">Their Stellar address</label>
+            <input id="to" className="field mono" value={to} onChange={(e) => setTo(e.target.value)} placeholder="G..." autoComplete="off" spellCheck={false} aria-describedby="to-s" />
+            <p id="to-s" className={`status ${STATUS_WORDS[status].tone}`} role="status">{STATUS_WORDS[status].text}</p>
+            <Action onClick={() => setStep(2)} why={whyWho}>Continue</Action>
+          </section>
+        ) : sum(1, "Who gets it", shortAddr(target))}
+
+        {step === 2 ? (
+          <section className="step open" aria-labelledby="w2">
+            <h2 id="w2"><span className="sn">2</span>How much</h2>
+            <label htmlFor="amt2" className="fl">Amount (USDC)</label>
+            <input id="amt2" className="field" inputMode="decimal" value={amt} onChange={(e) => setAmt(e.target.value.replace(/[^0-9.]/g, "").slice(0, 12))} aria-invalid={amount6 === null} />
+            {needsSetup && (
+              <>
+                <p className="quoteline">{est ? `Setup takes ${money(est.charge, "up")} USDC, so they receive ${money(est.receive)} USDC.` : "Working out the setup cost..."}</p>
+                <label htmlFor="max" className="fl">The most the setup may take (USDC)</label>
+                <input id="max" className="field" inputMode="decimal" value={maxSetup} onChange={(e) => { setTouched(true); setMaxSetup(e.target.value.replace(/[^0-9.]/g, "").slice(0, 12)); }} />
+                <p className="hint">If the price moves and the setup would cost more than this, nothing is charged and the money waits in full.</p>
+              </>
+            )}
+            <label htmlFor="win" className="fl">How long they have to claim</label>
+            <select id="win" className="field" value={win} onChange={(e) => setWin(Number(e.target.value))}>
+              {WINDOWS.map(([s, l]) => <option key={s} value={s}>{l}</option>)}
+            </select>
+            <label htmlFor="ref" className="fl">Where it goes back if they never claim (optional)</label>
+            <input id="ref" className="field mono" value={refundTo} onChange={(e) => setRefundTo(e.target.value)} placeholder="0x... , or leave empty for the wallet you pay from" autoComplete="off" spellCheck={false} />
+            {amount6 !== null && amount7! < MIN_RELAY && <p className="hint">Under {fmtStellar(MIN_RELAY)} USDC our helper will not submit the steps for you. Anyone can still submit them.</p>}
+            <Action onClick={() => setStep(3)} why={whyHow}>Continue</Action>
+          </section>
+        ) : step > 2 ? sum(2, "How much", `${amt} USDC${est && needsSetup ? `, they receive ${money(est.receive)}` : ""}, ${WINDOWS.find(([s]) => s === win)?.[1] ?? ""}`) : <div className="stepsum off"><h2><span className="sn">2</span>How much</h2></div>}
+
+        {step === 3 ? (
+          <section className="step open" aria-labelledby="w3">
+            <h2 id="w3"><span className="sn">3</span>Pay</h2>
+            {!acct ? (
+              <>
+                <p>Connect the wallet that holds your USDC on Base Sepolia. It is used to pay and nothing else.</p>
+                {wallets === null && <p className="muted">Looking for wallets in this browser...</p>}
+                {wallets && wallets.length === 0 && <p className="status bad">No Base wallet was found in this browser. Install one, such as MetaMask or Rabby, then reload this page.</p>}
+                <div className="wlist">
+                  {wallets?.map((x) => (
+                    <button key={x.uuid} type="button" className="btn ghost" onClick={() => connect(x)}>
+                      {x.icon && <img src={x.icon} alt="" width="24" height="24" />}Connect {x.name}
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <p className="status ok">Connected: <code>{shortAddr(acct)}</code>{bal && <> &middot; {fmtBase(bal.usdc)} USDC &middot; {formatUnits(bal.eth, 18, 3).slice(0, 7)} ETH</>}</p>
+            )}
+            <Action onClick={pay} why={whyPay}>{`Pay ${amt || "0"} USDC`}</Action>
+            <p className="live" role="status" aria-live="polite">{msg}</p>
+          </section>
+        ) : <div className="stepsum off"><h2><span className="sn">3</span>Pay</h2></div>}
+      </div>
+      <Preview status={goes ? status : "empty"} sent={amount7} est={est} />
+    </div>
   );
 }
+

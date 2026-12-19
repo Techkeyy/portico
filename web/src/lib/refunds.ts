@@ -46,7 +46,7 @@ export type RefundLeg = { stellarTx: string | null; minted: "yes" | "no" | "unkn
 export async function refundLeg(id: string, p: Payment, fallbackTx?: string | null): Promise<RefundLeg> {
   if (p.origin.kind !== "cctp") return { stellarTx: null, minted: "yes" };
   try {
-    const stellarTx = (await findRefundTx(id)) ?? fallbackTx ?? null;
+    const stellarTx = fallbackTx ?? (await findRefundTx(id));
     if (!stellarTx) return { stellarTx: null, minted: "unknown" };
     const iris = await fetchIris(stellarTx, undefined, DOMAIN_STELLAR);
     if (iris.status !== "complete") return { stellarTx, minted: "no" };

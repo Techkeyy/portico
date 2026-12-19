@@ -1,13 +1,14 @@
 import { useEffect, useState, type AnchorHTMLAttributes, type MouseEvent } from "react";
 
-// A tiny pushState router: /, /app, /pay/:hash.
-export type Loc = { path: "/" | "/app" | "/pay"; hash: string | null; params: URLSearchParams };
+// A tiny pushState router: /, /app, /pay/:hash, and /dev/states in development builds.
+export type Loc = { path: "/" | "/app" | "/pay" | "/dev"; hash: string | null; params: URLSearchParams };
 
 const EVT = "portico:nav";
 
 export function parsePath(pathname: string): Pick<Loc, "path" | "hash"> {
   const raw = pathname.replace(/\/+$/, "") || "/";
   if (raw === "/app") return { path: "/app", hash: null };
+  if (raw === "/dev/states") return { path: "/dev", hash: null };
   const m = /^\/pay\/(0x[0-9a-fA-F]{64})$/.exec(raw);
   if (m) return { path: "/pay", hash: m[1].toLowerCase() };
   return { path: "/", hash: null };

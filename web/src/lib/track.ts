@@ -7,7 +7,7 @@ import { baseTx, readBaseReceipt, type BaseReceipt } from "./base.js";
 import { fetchIris, type IrisResult } from "./iris.js";
 import { eq, evmFrom32, parseBurnMessage, type BurnMessage } from "./message.js";
 import { refundLeg } from "./refunds.js";
-import { readPayment, type Payment } from "./stellar.js";
+import { paymentTxs, readPayment, type Payment, type PaymentTxs } from "./stellar.js";
 
 export type TrackStateName = "sending" | "circle" | "landing" | "waiting" | "delivered" | "refundable" | "refunding" | "refunded" | "failed" | "unknown";
 
@@ -28,6 +28,7 @@ export type Track = {
   deadline: number | null; // unix seconds
   refundTo: string | null; // EVM address
   refundTx: string | null; // the Stellar transaction that sent it back, when known
+  txs: PaymentTxs | null; // Stellar transactions, for links; null when not looked up
   badHook: boolean;
   reason: string | null; // plain sentence for failed, unknown
   links: { base: string; stellar?: string };
@@ -45,7 +46,7 @@ export type Facts = {
 };
 
 export function emptyTrack(hash: string): Track {
-  return { state: "sending", hash, id: null, recipient: null, sent: null, receives: null, charge: null, deadline: null, refundTo: null, refundTx: null, badHook: false, reason: null, links: { base: baseTx(hash) } };
+  return { state: "sending", hash, id: null, recipient: null, sent: null, receives: null, charge: null, deadline: null, refundTo: null, refundTx: null, txs: null, badHook: false, reason: null, links: { base: baseTx(hash) } };
 }
 
 function isPortico(m: BurnMessage): boolean {
@@ -130,8 +131,12 @@ export async function track(hash: string, prev?: Track): Promise<Track> {
     let payment: Payment | null | undefined;
     const id = iris.status === "complete" ? iris.nonce : null;
     if (id && portico()) payment = await readPayment(id);
-    const refund = payment && payment.status === "Refunded" && id ? await refundLeg(id, payment, prev?.refundTx) : undefined;
-    return derive({ hash: h, now: Math.floor(Date.now() / 1000), base, iris, payment, refund });
+    // Links only: a failed lookup must not hide the state. Skip it once the story is complete.
+    const known = prev?.txs;
+    const settled = payment?.status === "Waiting" ? known?.landed : known?.delivered || known?.refunded;
+    const txs = !payment || !id ? null : settled ? known : await paymentTxs(id).catch(() => known ?? null);
+    const refund = payment && payment.status === "Refunded" && id ? await refundLeg(id, payment, prev?.refundTx ?? txs?.refunded) : undefined;
+    return { ...derive({ hash: h, now: Math.floor(Date.now() / 1000), base, iris, payment, refund }), txs: txs ?? null };
   } catch {
     const last = prev ?? emptyTrack(h);
     return { ...last, state: "unknown", reason: "Could not reach the network just now. Showing the last known details." };

@@ -1,19 +1,24 @@
-import { Link, useLocation } from "./router";
+import { Suspense, lazy } from "react";
+import { useLocation } from "./router";
 import { Home } from "./pages/Home";
-import { Send } from "./pages/Send";
-import { Pay } from "./pages/Pay";
 
-// Bare, unstyled pages that prove the lib works. The designed UI replaces src/pages.
+// The landing page is the only eager route. The app and payment pages bring viem and the Stellar SDK, so they load on demand.
+const Send = lazy(() => import("./pages/Send").then((m) => ({ default: m.Send })));
+const Pay = lazy(() => import("./pages/Pay").then((m) => ({ default: m.Pay })));
+const DevStates = import.meta.env.DEV ? lazy(() => import("./pages/DevStates").then((m) => ({ default: m.DevStates }))) : null;
+
+function Loading() {
+  return <p className="loading" role="status">Loading...</p>;
+}
+
 export default function App() {
   const loc = useLocation();
+  if (loc.path === "/") return <Home />;
   return (
-    <main>
-      <nav>
-        <Link to="/">Portico</Link> | <Link to="/app">Send</Link>
-      </nav>
-      {loc.path === "/" && <Home />}
+    <Suspense fallback={<Loading />}>
       {loc.path === "/app" && <Send />}
       {loc.path === "/pay" && loc.hash && <Pay hash={loc.hash} />}
-    </main>
+      {loc.path === "/dev" && DevStates && <DevStates />}
+    </Suspense>
   );
 }

@@ -3,10 +3,23 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Portico</title>
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#9CCBF3" />
+    <title>Portico: pay a Stellar address that has never been used</title>
+    <meta name="description" content="Send USDC from Base to a brand new Stellar address. Portico opens the account, holds the money, and it is theirs with one signature. If they never claim it, it comes back to you. Testnet." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preload" href="/fonts/marcellus-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/figtree-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Portico: pay a Stellar address that has never been used" />
+    <meta property="og:description" content="USDC from Base opens a brand new Stellar account, waits safely, and is theirs with one signature. Unclaimed money comes back. Testnet." />
+    <meta property="og:image" content="/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="/og.png" />
   </head>
   <body>
     <div id="root"></div>
+    <noscript><p style="padding:40px;font:18px sans-serif">Portico needs JavaScript to run. It sends USDC from Base to a new Stellar address and holds it until the recipient signs once.</p></noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -13,6 +13,8 @@ try {
   console.log("status bad", await st.addressStatus("hello"));
   const refunds = await L("refunds");
   console.log("findRefundTx (unknown id, expect null)", await st.findRefundTx("0x" + "34".repeat(32)));
+  const real = await st.paymentTxs("0x2f42d8b3c7cf2acf56aff11ad19a6375aeda15b1f088ddb652ec164a7b9a9c75");
+  console.log("events of a real payment (kept by the RPC about 7 days after 2026-12-19)", real);
   console.log("usedNonces (unused, expect false)", await refunds.baseMinted("0x" + "56".repeat(32)));
   console.log("fast fee bps", await iris.fastFeeBps());
   console.log("iris unknown hash", await iris.fetchIris("0x" + "12".repeat(32)));

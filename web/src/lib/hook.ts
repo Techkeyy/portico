@@ -59,8 +59,7 @@ export function addressToRaw(addr: string): { kind: 0 | 1; raw: Uint8Array } {
 }
 
 export function rawToAddress(kind: 0 | 1, raw: Uint8Array): string {
-  const b = Buffer.from(raw);
-  return kind === 0 ? StrKey.encodeEd25519PublicKey(b) : StrKey.encodeContract(b);
+  return kind === 0 ? StrKey.encodeEd25519PublicKey(raw) : StrKey.encodeContract(raw);
 }
 
 /** Hook for a sender paying `to`. `refund` is a 20 byte EVM address, or null for the burner itself. */
