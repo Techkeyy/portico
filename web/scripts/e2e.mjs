@@ -1,0 +1,98 @@
+// Full loop on testnet from the command line, using the same lib code as the site.
+//   node scripts/e2e.mjs            burn on Base, land, claim, verify balances
+//   node scripts/e2e.mjs --refund   600 second window, never claim, refund, verify money is back on Base
+//   node scripts/e2e.mjs --check    read-only: check env names, the contract and Iris. Sends nothing.
+// Reads keys from env names only (see .env.example). Never prints a key.
+import { createServer } from "vite";
+import { Keypair } from "@stellar/stellar-sdk";
+
+const args = new Set(process.argv.slice(2));
+const need = (n) => {
+  const v = process.env[n];
+  if (!v) throw new Error(`Set ${n} in the environment (see .env.example).`);
+  return v;
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
+
+const vite = await createServer({ server: { middlewareMode: true }, appType: "custom", logLevel: "error", optimizeDeps: { noDiscovery: true } });
+const load = (p) => vite.ssrLoadModule(p);
+try {
+  const [cfg, amt, st, base, iris, gasless, trk, hook] = await Promise.all(
+    ["config", "amounts", "stellar", "base", "iris", "gasless", "track", "hook"].map((m) => load(`/src/lib/${m}.ts`)),
+  );
+  if (!cfg.portico()) throw new Error("Set VITE_PORTICO to the deployed contract id.");
+  const senderKey = process.env.E2E_SENDER_KEY || need("PRACTICE_BASE_KEY");
+  const relayerSecret = need("RELAYER_STELLAR_SECRET");
+  const relayer = st.keypairSigner(Keypair.fromSecret(relayerSecret));
+  const sender = gasless.evmAddress(senderKey);
+  log("contract", cfg.PORTICO, "| sender", sender);
+  log("stats", await st.readStats());
+  log("fast fee bps", await iris.fastFeeBps());
+  if (args.has("--check")) {
+    log("Base USDC", amt.fmtBase(await gasless.usdcBalance(sender)));
+    process.exit(0);
+  }
+
+  const refundMode = args.has("--refund");
+  const recipientKp = process.env.E2E_RECIPIENT_SECRET ? Keypair.fromSecret(process.env.E2E_RECIPIENT_SECRET) : Keypair.random();
+  const to = recipientKp.publicKey();
+  log("recipient", to, "status", await st.addressStatus(to));
+  const amount6 = 5_000000n;
+  const quote = await st.readQuote(to, amt.baseToStellar(amount6));
+  log("quote", quote);
+  const before = await gasless.usdcBalance(sender);
+
+  const plan = await base.planBurn({ to, amount6, maxCharge7: quote.charge * 2n || 1_0000000n, window: refundMode ? 600 : 0, refundEvm: sender });
+  const burn = await gasless.burnGasless(senderKey, plan);
+  log("burn", base.baseTx(burn));
+
+  let t;
+  for (let i = 0; i < 120; i++) {
+    t = await trk.track(burn, t);
+    log("state", t.state);
+    if (t.state === "landing") break;
+    if (t.state === "failed") throw new Error(t.reason);
+    await sleep(5000);
+  }
+  if (t.state !== "landing") throw new Error("Circle did not attest in time.");
+  const m = await iris.fetchIris(burn);
+  const landed = await st.land(m.message, m.attestation, relayer);
+  log("landed", st.stellarTx(landed.hash), "id", landed.id);
+  const id = landed.id ?? m.nonce;
+  const p = await st.readPayment(id);
+  log("payment", p);
+
+  if (!refundMode) {
+    const claimed = await st.claim(id, st.keypairSigner(recipientKp));
+    log("claimed", st.stellarTx(claimed.hash));
+    const acct = await st.horizon().loadAccount(to);
+    const usdc = acct.balances.find((b) => b.asset_code === "USDC");
+    const xlm = acct.balances.find((b) => b.asset_type === "native");
+    log("recipient balances", { usdc: usdc?.balance, xlm: xlm?.balance });
+    const got = BigInt(usdc.balance.replace(".", ""));
+    if (got !== p.amount) throw new Error(`Recipient USDC ${got} is not the payment amount ${p.amount}`);
+    log("OK: recipient holds exactly the payment amount and a funded account.");
+  } else {
+    const wait = Math.max(0, p.deadline - Math.floor(Date.now() / 1000)) + 5;
+    log(`waiting ${wait}s for the claim window to close`);
+    await sleep(wait * 1000);
+    const r = await st.refund(id, relayer);
+    log("refunded on Stellar", st.stellarTx(r.hash));
+    let m2;
+    for (let i = 0; i < 90; i++) {
+      m2 = await iris.fetchIris(r.hash, undefined, cfg.DOMAIN_STELLAR);
+      if (m2.status === "complete") break;
+      await sleep(5000);
+    }
+    if (m2.status !== "complete") throw new Error("Circle did not attest the refund in time. Re-run the Base step with api/refund.");
+    const { encodeFunctionData, parseAbi } = await import("viem");
+    const data = encodeFunctionData({ abi: parseAbi(["function receiveMessage(bytes message, bytes attestation) returns (bool)"]), functionName: "receiveMessage", args: [m2.message, m2.attestation] });
+    const baseTx = await gasless.sendGasless(need("RELAYER_BASE_KEY"), [{ to: cfg.BASE_MESSAGE_TRANSMITTER, data }]);
+    log("refund minted on Base", base.baseTx(baseTx));
+    const after = await gasless.usdcBalance(sender);
+    log("sender USDC before", amt.fmtBase(before), "after", amt.fmtBase(after), "(gas is paid in USDC, so expect a small difference plus any charge)");
+  }
+} finally {
+  await vite.close();
+}

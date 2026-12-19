@@ -1,0 +1,59 @@
+// POST {burn}: fetch the attested message from Iris, check it names Portico, then submit `land`.
+import { Keypair } from "@stellar/stellar-sdk";
+import { MIN_RELAY, PORTICO, portico } from "../src/lib/config.js";
+import { baseToStellar, fmtStellar } from "../src/lib/amounts.js";
+import { addressToRaw } from "../src/lib/hook.js";
+import { fetchIris } from "../src/lib/iris.js";
+import { eq, parseBurnMessage } from "../src/lib/message.js";
+import { keypairSigner, land, readPayment } from "../src/lib/stellar.js";
+import { explainError } from "../src/lib/errors.js";
+import { bad, env, isTxHash, json, readJson } from "./_http.js";
+
+/** Pure: does this message belong to us? Returns a refusal sentence, or null if fine. */
+export function checkMessage(messageHex: string, porticoId: string): string | null {
+  let m;
+  try {
+    m = parseBurnMessage(messageHex);
+  } catch {
+    return "That is not a Circle burn message.";
+  }
+  const me = addressToRaw(porticoId).raw;
+  if (!eq(m.mintRecipient, me)) return "This burn does not mint to Portico.";
+  if (!eq(m.destinationCaller, me)) return "This burn does not name Portico as the only caller.";
+  return null;
+}
+
+/** Pure: is the minted amount below the relayer's minimum? */
+export function tooSmall(messageHex: string): boolean {
+  const m = parseBurnMessage(messageHex);
+  return baseToStellar(m.amount - m.feeExecuted) < MIN_RELAY;
+}
+
+export async function POST(req: Request): Promise<Response> {
+  const body = await readJson(req);
+  if (!body || !isTxHash(body.burn)) return bad("Send {\"burn\": \"0x...\"} with the Base transaction hash.");
+  if (!portico()) return bad("Portico is not deployed for this build yet.", 503);
+  try {
+    const iris = await fetchIris(body.burn);
+    if (iris.status === "none") return bad("Circle has not seen this transaction yet.", 404);
+    if (iris.status !== "complete") return json({ status: "pending" }, 202);
+    const why = checkMessage(iris.message, PORTICO);
+    if (why) return bad(why, 422);
+    if (tooSmall(iris.message))
+      return bad(`This payment is under ${fmtStellar(MIN_RELAY)} USDC, which is too small for Portico to submit for you. Anyone can still submit it themselves.`, 422);
+    const id = iris.nonce;
+    const existing = await readPayment(id);
+    if (existing) return json({ status: "landed", id, already: true });
+    const relayer = keypairSigner(Keypair.fromSecret(env("RELAYER_STELLAR_SECRET")));
+    try {
+      const r = await land(iris.message, iris.attestation, relayer);
+      return json({ status: "landed", id: r.id ?? id, tx: r.hash, already: false });
+    } catch (e) {
+      // A concurrent request may have landed it first. That is success.
+      if (await readPayment(id).catch(() => null)) return json({ status: "landed", id, already: true });
+      throw e;
+    }
+  } catch (e) {
+    return bad(explainError(e), 502);
+  }
+}

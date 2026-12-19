@@ -1,0 +1,141 @@
+// Track one payment from a Base burn hash alone. Stateless: Base, Iris and the contract are the only sources.
+import type { Hex } from "viem";
+import { baseToStellar } from "./amounts.js";
+import { PORTICO, portico } from "./config.js";
+import { addressToRaw, decodeHook, isZero, rawToAddress } from "./hook.js";
+import { baseTx, readBaseReceipt, type BaseReceipt } from "./base.js";
+import { fetchIris, type IrisResult } from "./iris.js";
+import { eq, evmFrom32, parseBurnMessage, type BurnMessage } from "./message.js";
+import { refundLeg } from "./refunds.js";
+import { readPayment, type Payment } from "./stellar.js";
+
+export type TrackStateName = "sending" | "circle" | "landing" | "waiting" | "delivered" | "refundable" | "refunding" | "refunded" | "failed" | "unknown";
+
+/**
+ * waiting     the claim window is open
+ * refundable  window over (or no recipient) and nobody has sent the money back yet
+ * refunding   the contract says Refunded but Base has not confirmed the mint
+ * refunded    USDC minted on Base (confirmed from the Base transmitter's usedNonces)
+ */
+export type Track = {
+  state: TrackStateName;
+  hash: string;
+  id: string | null; // payment id on Stellar (the Circle nonce), once Circle has attested
+  recipient: string | null;
+  sent: bigint | null; // USDC the sender burned, 7 decimals
+  receives: bigint | null; // what the recipient gets once landed (after any charge), 7 decimals
+  charge: bigint | null;
+  deadline: number | null; // unix seconds
+  refundTo: string | null; // EVM address
+  refundTx: string | null; // the Stellar transaction that sent it back, when known
+  badHook: boolean;
+  reason: string | null; // plain sentence for failed, unknown
+  links: { base: string; stellar?: string };
+};
+
+/** Everything the derivation needs. `payment: undefined` means not read (contract unset or unreachable). */
+export type Facts = {
+  hash: string;
+  now: number;
+  base: BaseReceipt;
+  iris: IrisResult;
+  payment: Payment | null | undefined;
+  /** Base confirmation of the refund mint. Anything but "yes" keeps a refunded payment at `refunding`. */
+  refund?: { stellarTx: string | null; minted: "yes" | "no" | "unknown" };
+};
+
+export function emptyTrack(hash: string): Track {
+  return { state: "sending", hash, id: null, recipient: null, sent: null, receives: null, charge: null, deadline: null, refundTo: null, refundTx: null, badHook: false, reason: null, links: { base: baseTx(hash) } };
+}
+
+function isPortico(m: BurnMessage): boolean {
+  if (!portico()) return true;
+  const me = addressToRaw(PORTICO).raw;
+  return eq(m.mintRecipient, me) && eq(m.destinationCaller, me);
+}
+
+/** Pure. All the state logic lives here. */
+export function derive(f: Facts): Track {
+  const t = emptyTrack(f.hash);
+  const messageHex = f.base.kind === "ok" && f.base.message ? f.base.message : f.iris.status !== "none" && f.iris.message ? f.iris.message : null;
+  let msg: BurnMessage | null = null;
+  if (messageHex) {
+    try {
+      msg = parseBurnMessage(messageHex);
+    } catch {
+      msg = null;
+    }
+  }
+
+  if (msg) {
+    const minted6 = msg.amount - msg.feeExecuted;
+    t.sent = baseToStellar(msg.amount);
+    t.receives = baseToStellar(minted6 > 0n ? minted6 : msg.amount);
+    const h = decodeHook(msg.hook);
+    t.badHook = h === null;
+    if (h) {
+      try {
+        t.recipient = rawToAddress(h.kind, h.recipient);
+      } catch {
+        t.badHook = true;
+      }
+      t.refundTo = evmFrom32(isZero(h.refund) ? msg.messageSender : h.refund);
+    } else t.refundTo = evmFrom32(msg.messageSender);
+  }
+  if (f.iris.status === "complete") {
+    t.id = f.iris.nonce;
+  }
+
+  // The contract is the final word, even when other sources lag behind it.
+  const p = f.payment;
+  if (p) {
+    t.recipient = p.to ?? t.recipient;
+    t.receives = p.amount;
+    t.charge = p.charge;
+    t.deadline = p.deadline;
+    if (p.origin.kind === "cctp") t.refundTo = evmFrom32(hexTo32(p.origin.refundTo)) ?? t.refundTo;
+    if (p.status === "Delivered") return { ...t, state: "delivered" };
+    if (p.status === "Refunded") {
+      t.refundTx = f.refund?.stellarTx ?? null;
+      const home = p.origin.kind === "stellar" || f.refund?.minted === "yes";
+      return { ...t, state: home ? "refunded" : "refunding" };
+    }
+    const refundable = p.to === null || f.now >= p.deadline;
+    return { ...t, state: refundable ? "refundable" : "waiting" };
+  }
+
+  if (f.base.kind === "reverted") return { ...t, state: "failed", reason: "The payment transaction on Base failed. No money moved." };
+  if (msg && !isPortico(msg)) return { ...t, state: "failed", reason: "This transaction is not a payment to Portico." };
+  if (f.iris.status === "complete") return { ...t, state: "landing" };
+  if (f.base.kind === "ok" || f.iris.status === "pending") return { ...t, state: "circle" };
+  return { ...t, state: "sending" };
+}
+
+const hexTo32 = (h: string): Uint8Array => {
+  const out = new Uint8Array(32);
+  const s = h.startsWith("0x") ? h.slice(2) : h;
+  for (let i = 0; i < 32; i++) out[i] = parseInt(s.slice(i * 2, i * 2 + 2) || "00", 16);
+  return out;
+};
+
+/**
+ * Gather facts and derive. If any source cannot be reached the result is `unknown`,
+ * keeping the last good data from `prev`. A network error is never `failed`.
+ */
+export async function track(hash: string, prev?: Track): Promise<Track> {
+  if (!/^0x[0-9a-fA-F]{64}$/.test(hash)) return { ...emptyTrack(hash), state: "failed", reason: "That is not a transaction hash." };
+  const h = hash.toLowerCase();
+  try {
+    const [base, iris] = await Promise.all([readBaseReceipt(h as Hex), fetchIris(h)]);
+    let payment: Payment | null | undefined;
+    const id = iris.status === "complete" ? iris.nonce : null;
+    if (id && portico()) payment = await readPayment(id);
+    const refund = payment && payment.status === "Refunded" && id ? await refundLeg(id, payment, prev?.refundTx) : undefined;
+    return derive({ hash: h, now: Math.floor(Date.now() / 1000), base, iris, payment, refund });
+  } catch {
+    const last = prev ?? emptyTrack(h);
+    return { ...last, state: "unknown", reason: "Could not reach the network just now. Showing the last known details." };
+  }
+}
+
+
