@@ -126,7 +126,7 @@ export function PayView(p: PayViewProps) {
           <div className="got"><span className="rl">{t.state === "refundable" || t.state === "refunding" || t.state === "refunded" ? "Goes back" : "Received"}</span><b className="num">{t.receives === null ? "..." : money(t.receives)}<small> USDC</small></b></div>
         </div>
         {t.sent !== null && t.receives !== null && t.charge !== null && t.sent - t.receives - t.charge > 0n && (
-          <p className="hint">Circle charged {money(t.sent - t.receives - t.charge, "up")} USDC for the fast transfer, so sent minus setup is a little more than received.</p>
+          <p className="hint">Circle charged {money(t.sent - t.receives - t.charge, "up")} USDC for the fast transfer, which is why the numbers are slightly apart.</p>
         )}
         <dl className="facts wide">
           <div><dt>To</dt><dd>{t.recipient ? <><code>{shortAddr(t.recipient)}</code> <CopyButton text={t.recipient} label="recipient address" /></> : "No readable recipient"}</dd></div>
@@ -143,7 +143,7 @@ export function PayView(p: PayViewProps) {
 
       <section className="share" aria-labelledby="sh">
         <h2 id="sh">Share this page</h2>
-        <p>Anyone with this link sees the same live state. Send it to the recipient so they can claim.</p>
+        <p>Anyone with this link sees the same live state.{claimable ? " Send it to the recipient so they can claim." : ""}</p>
         <div className="sharerow">
           <input readOnly value={url} aria-label="Link to this payment" onFocus={(e) => e.currentTarget.select()} />
           <CopyButton text={url} label="link" className="btn ink sm" />
