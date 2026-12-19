@@ -89,3 +89,6 @@ Donations: XLM sent to the contract joins the float for good.
 - If XLM rises between charge and refill, the float shrinks.
 - A recipient can keep the XLM and never claim.
 - An account holding 2 XLM or more that is fully tied up in reserves cannot open a trustline; it is refunded.
+- The burn on the origin chain must name Portico as destination caller. If it does not, anyone can mint it around `land`, and that USDC is stranded in the contract. Our page and SDK always set it.
+- Refunds go to the 32-byte address the sender gave. On chains where USDC needs a token account, the sender must give that account.
+- The float buys and sells at a price up to 30 minutes old. A move of more than 5% inside that time can be traded against the float or the till. The loss is limited to those two balances and never touches waiting money.
