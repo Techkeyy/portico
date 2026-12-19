@@ -59,7 +59,7 @@ export function wordsFor(t: Track, now: number): Words {
     case "sending":
       return { kind: "wait", head: "On its way from Base", body: "The payment was sent. Base is confirming it. Nothing has reached Stellar yet." };
     case "circle":
-      return { kind: "wait", head: "Circle is confirming it", body: "Circle checks the payment before it can arrive on Stellar. This usually takes a few minutes. You can leave this page open." };
+      return { kind: "wait", head: "Circle is confirming it", body: "Circle checks the payment before it can arrive on Stellar. This often takes seconds, sometimes a few minutes. You can leave this page open." };
     case "landing":
       return { kind: "wait", head: "Arriving on Stellar", body: "Portico is opening their account and putting the money in a safe place. Nothing is delivered yet." };
     case "waiting":

@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "e2e": "node scripts/e2e.mjs",
+    "e2e": "node --env-file-if-exists=.env.local scripts/e2e.mjs",
+    "compare": "node --env-file-if-exists=.env.local scripts/compare.mjs",
     "nodecheck": "node scripts/node-check.mjs",
     "bundle-report": "node scripts/bundle-report.mjs"
   },

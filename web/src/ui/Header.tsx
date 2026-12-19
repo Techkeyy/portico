@@ -66,7 +66,7 @@ export function Header({ home = false }: { home?: boolean }) {
             <a href={REPO} target="_blank" rel="noopener noreferrer">GitHub</a>
           </div>
         </details>
-        <Link to="/app" className="btn primary sm">Send a payment</Link>
+        <Link to="/app" className="btn primary sm" aria-label="Send a payment">Send <span className="wide">a payment</span></Link>
       </div>
       <div className="horizon" aria-hidden="true">
         <i className="sun" />

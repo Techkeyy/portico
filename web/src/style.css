@@ -50,6 +50,7 @@ code,.mono{font-family:var(--mono);font-size:.9em;overflow-wrap:anywhere}
 .sun{background:var(--lamp);left:calc(14px + (100% - 66px) * var(--p,0));transform:translateY(clamp(0px,calc((var(--p,0) - .86) * 400px),28px))}
 .moon{background:var(--marble);right:18px;transform:translateY(calc(28px - clamp(0px,calc((var(--p,0) - .9) * 400px),28px)))}
 @media (max-width:900px){.nav{display:none}.menu{display:block}.bar{gap:10px}.bar .btn{margin-left:0}}
+@media (max-width:480px){.bar .btn .wide{display:none}}
 @media (max-width:420px){.brand{font-size:26px}.bar .btn.sm{padding:6px 12px;font-size:14px}}
 
 /* buttons press down */

@@ -397,7 +397,7 @@ function Proof() {
                   <dl className="facts">
                     <div><dt>Sent</dt><dd>{p.sent} USDC</dd></div>
                     <div><dt>Setup</dt><dd>{p.setup} USDC</dd></div>
-                    <div><dt>Received</dt><dd>{p.received} USDC</dd></div>
+                    <div><dt>{p.returned ? "Came back" : "Received"}</dt><dd>{p.returned ?? p.received} USDC</dd></div>
                   </dl>
                 )}
                 {p.facts && <ul className="pf">{p.facts.map((f) => <li key={f}>{f}</li>)}</ul>}
@@ -405,6 +405,8 @@ function Proof() {
                   {p.baseTx && <a href={`https://sepolia.basescan.org/tx/${p.baseTx}`} target="_blank" rel="noopener noreferrer">Payment on Base</a>}
                   {p.stellarTx && <a href={`${EXPLORER_STELLAR}/tx/${p.stellarTx}`} target="_blank" rel="noopener noreferrer">Landing on Stellar</a>}
                   {p.claimTx && <a href={`${EXPLORER_STELLAR}/tx/${p.claimTx}`} target="_blank" rel="noopener noreferrer">Claim on Stellar</a>}
+                  {p.refundTx && <a href={`${EXPLORER_STELLAR}/tx/${p.refundTx}`} target="_blank" rel="noopener noreferrer">Refund on Stellar</a>}
+                  {p.mintTx && <a href={`https://sepolia.basescan.org/tx/${p.mintTx}`} target="_blank" rel="noopener noreferrer">Back on Base</a>}
                 </p>
               </article>
             ))}
