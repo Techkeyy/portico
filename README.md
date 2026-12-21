@@ -117,7 +117,7 @@ We also paid from MetaMask to a never-used address and claimed in Varial (former
 
 ## Limits
 
-- Testnet only. Storage costs more on mainnet, so the submitter's tip has to be measured again there.
+- Live on testnet only so far. The code also builds for mainnet (`VITE_NETWORK=mainnet` with `VITE_PORTICO` set to a mainnet contract), but we have not deployed there yet. By our estimate a mainnet landing costs its submitter about 0.10 XLM in storage, against a 0.2 XLM tip. The contract has not been audited, so the mainnet site limits a payment to 20 USDC. The contract itself has no such limit.
 - MetaMask's Stellar signing works on mainnet only, so on testnet the recipient uses another Stellar wallet or the practice key. We have not tested a MetaMask claim.
 - What the setup spent is not refunded: the recipient keeps that XLM even if they never claim.
 - If we stop running our server, payments still work, but somebody has to submit the landing or the refund.

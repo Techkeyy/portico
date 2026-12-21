@@ -1,38 +1,120 @@
-// Everything network specific lives here. A mainnet build changes this file only.
+// Everything network specific lives here. VITE_NETWORK picks the network: "testnet" (the default) or "mainnet".
 
-export const NETWORK = "testnet" as const;
-export const NETWORK_PASSPHRASE = "Test SDF Network ; September 2015";
+const read = (name: string): string | undefined =>
+  (typeof import.meta !== "undefined" && (import.meta as { env?: Record<string, string> }).env?.[name]) ||
+  (typeof process !== "undefined" ? process.env[name] : undefined) ||
+  undefined;
 
-export const SOROBAN_RPC = "https://soroban-testnet.stellar.org";
-export const HORIZON = "https://horizon-testnet.stellar.org";
-export const IRIS = "https://iris-api-sandbox.circle.com";
-export const EXPLORER_STELLAR = "https://stellar.expert/explorer/testnet";
-export const EXPLORER_BASE = "https://sepolia.basescan.org";
+const TESTNET = {
+  passphrase: "Test SDF Network ; September 2015",
+  sorobanRpc: "https://soroban-testnet.stellar.org",
+  horizon: "https://horizon-testnet.stellar.org",
+  iris: "https://iris-api-sandbox.circle.com",
+  explorerStellar: "https://stellar.expert/explorer/testnet",
+  explorerBase: "https://sepolia.basescan.org",
+  transmitter: "CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY",
+  messenger: "CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP",
+  usdcContract: "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+  usdcIssuer: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+  reflector: "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63",
+  baseName: "Base Sepolia",
+  baseChainId: 84532,
+  baseRpc: "https://sepolia.base.org",
+  baseRpcLogs: "https://base-sepolia-rpc.publicnode.com",
+  baseUsdc: "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+  baseTokenMessenger: "0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA",
+  baseMessageTransmitter: "0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275",
+  basePaymaster: "0x3BA9A96eE3eFf3A69E2B18886AcF52027EFF8966",
+  baseBundler: "https://public.pimlico.io/v2/84532/rpc",
+} as const;
 
-/** Stellar side (Circle testnet, checked live 2026-12-18). */
-export const TRANSMITTER = "CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY";
-export const MESSENGER = "CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP";
-export const USDC_CONTRACT = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
-export const REFLECTOR = "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63";
+/** Addresses from Circle's docs and Reflector's repository, checked live on both chains 2026-12-21. */
+const MAINNET: Net = {
+  passphrase: "Public Global Stellar Network ; September 2015",
+  sorobanRpc: "https://mainnet.sorobanrpc.com",
+  horizon: "https://horizon.stellar.org",
+  iris: "https://iris-api.circle.com",
+  explorerStellar: "https://stellar.expert/explorer/public",
+  explorerBase: "https://basescan.org",
+  transmitter: "CACMENFFJPJMSDAJQLX4R7K3SFZIW2LJSE3R2UMLGSWHFHS353FVXAZV",
+  messenger: "CAE2G5Z77UP7GYPYGFOWFGW7C7J6I4YP2AFGSADRKQY62SYUFLPNFTXL",
+  usdcContract: "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+  usdcIssuer: "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+  reflector: "CAFJZQWSED6YAWZU3GWRTOCNPPCGBN32L7QV43XX5LZLFTK6JLN34DLN",
+  baseName: "Base",
+  baseChainId: 8453,
+  baseRpc: "https://mainnet.base.org",
+  baseRpcLogs: "https://base-rpc.publicnode.com",
+  baseUsdc: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+  baseTokenMessenger: "0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d",
+  baseMessageTransmitter: "0x81D40F21F12A8F0E3252Bccb954D722d4c464B64",
+  basePaymaster: "0x0578cFB241215b77442a541325d6A4E6dFE700Ec",
+  baseBundler: "https://public.pimlico.io/v2/8453/rpc",
+};
+
+type Net = { [K in keyof typeof TESTNET]: (typeof TESTNET)[K] extends number ? number : (typeof TESTNET)[K] extends `0x${string}` ? `0x${string}` : string };
+export type NetworkName = "testnet" | "mainnet";
+
+/** Pure: a typo must stop the build, never fall back to another network. */
+export function pickNetwork(v: string | undefined): NetworkName {
+  if (v === undefined || v === "" || v === "testnet") return "testnet";
+  if (v === "mainnet") return "mainnet";
+  throw new Error(`VITE_NETWORK must be "testnet" or "mainnet", not "${v}".`);
+}
+
+export const profile = (n: NetworkName): Net => (n === "mainnet" ? MAINNET : TESTNET);
+
+/** Our testnet contracts. A mainnet build pointing at one is a settings mistake. */
+const TESTNET_PORTICOS = ["CCENLIZKYNXOZWMHFTCEJ25KZ6PE63PQB64225T3YF3TRZYEVCIN5IMA", "CBPWACMHNXBROZXFIVVJBMCDRWSTWMXWG4RQTXL6QCI7N55OK6BBLZAU"];
+
+/** Pure: refuse a network and contract that do not belong together. */
+export function checkSettings(network: string | undefined, contract: string | undefined): NetworkName {
+  const n = pickNetwork(network);
+  if (n === "mainnet" && contract && TESTNET_PORTICOS.includes(contract)) throw new Error("VITE_PORTICO is the testnet contract, but VITE_NETWORK is mainnet.");
+  return n;
+}
+
+export const NETWORK: NetworkName = checkSettings(read("VITE_NETWORK"), read("VITE_PORTICO"));
+export const IS_MAINNET = NETWORK === "mainnet";
+const N = profile(NETWORK);
+
+export const NETWORK_PASSPHRASE = N.passphrase;
+export const SOROBAN_RPC = N.sorobanRpc;
+export const HORIZON = N.horizon;
+export const IRIS = N.iris;
+export const EXPLORER_STELLAR = N.explorerStellar;
+export const EXPLORER_BASE = N.explorerBase;
+
+/** The proof cards are testnet payments, whatever network this build runs on. */
+export const PROOF_STELLAR = TESTNET.explorerStellar;
+export const PROOF_BASE = TESTNET.explorerBase;
+
+/** Stellar side. */
+export const TRANSMITTER = N.transmitter;
+export const MESSENGER = N.messenger;
+export const USDC_CONTRACT = N.usdcContract;
+export const USDC_ISSUER = N.usdcIssuer;
+export const REFLECTOR = N.reflector;
 
 /** Set VITE_PORTICO after deploy. Until then every contract call refuses to run. */
 export const PORTICO_PLACEHOLDER = "UNSET";
-export const PORTICO: string =
-  (typeof import.meta !== "undefined" && (import.meta as { env?: Record<string, string> }).env?.VITE_PORTICO) ||
-  (typeof process !== "undefined" ? process.env.VITE_PORTICO : undefined) ||
-  PORTICO_PLACEHOLDER;
+export const PORTICO: string = read("VITE_PORTICO") ?? PORTICO_PLACEHOLDER;
 export const portico = () => PORTICO !== PORTICO_PLACEHOLDER;
 
-/** Base Sepolia (Circle CCTP v2). */
-export const BASE_CHAIN_ID = 84532;
-export const BASE_RPC = "https://sepolia.base.org";
-/** Second endpoint: sepolia.base.org limits eth_getLogs to 200 blocks, this one allows 10000. */
-export const BASE_RPC_LOGS = "https://base-sepolia-rpc.publicnode.com";
-export const BASE_USDC = "0x036CbD53842c5426634e7929541eC2318f3dCF7e" as const;
-export const BASE_TOKEN_MESSENGER = "0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA" as const;
-export const BASE_MESSAGE_TRANSMITTER = "0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275" as const;
-export const BASE_PAYMASTER = "0x3BA9A96eE3eFf3A69E2B18886AcF52027EFF8966" as const;
-export const BASE_BUNDLER = "https://public.pimlico.io/v2/84532/rpc";
+/** Base side (Circle CCTP v2). */
+export const BASE_NAME = N.baseName;
+export const BASE_CHAIN_ID = N.baseChainId;
+export const BASE_RPC = N.baseRpc;
+/** Second endpoint: the first one limits eth_getLogs, this one allows 10000 blocks. */
+export const BASE_RPC_LOGS = N.baseRpcLogs;
+export const BASE_USDC = N.baseUsdc;
+export const BASE_TOKEN_MESSENGER = N.baseTokenMessenger;
+export const BASE_MESSAGE_TRANSMITTER = N.baseMessageTransmitter;
+export const BASE_PAYMASTER = N.basePaymaster;
+export const BASE_BUNDLER = N.baseBundler;
+
+/** Largest payment the site offers (USDC, 6 decimals). The contract has not been audited, so real money starts small. */
+export const MAX_SEND6: bigint | null = IS_MAINNET ? 20_000000n : null;
 
 /** CCTP domains. */
 export const DOMAIN_BASE = 6;

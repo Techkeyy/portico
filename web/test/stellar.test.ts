@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Asset, Networks } from "@stellar/stellar-sdk";
-import { USDC_CONTRACT } from "../src/lib/config";
+import { USDC_CONTRACT, checkSettings, pickNetwork, profile } from "../src/lib/config";
 import { USDC_ISSUER, assertId, classify, parsePayment, parseQuote } from "../src/lib/stellar";
 import { explainError } from "../src/lib/errors";
 import { messageFromLogs } from "../src/lib/base";
@@ -75,5 +75,25 @@ describe("stellar helpers", () => {
     expect(practiceKey(store).publicKey()).toBe(a);
     m.set("portico:practice-key", "garbage");
     expect(practiceKey(store).publicKey()).not.toBe(a);
+  });
+});
+
+describe("network choice", () => {
+  it("defaults to testnet and refuses anything it does not know", () => {
+    expect(pickNetwork(undefined)).toBe("testnet");
+    expect(pickNetwork("mainnet")).toBe("mainnet");
+    for (const v of ["Mainnet", "public", "main", " mainnet"]) expect(() => pickNetwork(v)).toThrow(/VITE_NETWORK/);
+  });
+  it("refuses the testnet contract on mainnet", () => {
+    const c = "CCENLIZKYNXOZWMHFTCEJ25KZ6PE63PQB64225T3YF3TRZYEVCIN5IMA";
+    expect(() => checkSettings("mainnet", c)).toThrow(/testnet contract/);
+    expect(checkSettings("testnet", c)).toBe("testnet");
+    expect(checkSettings("mainnet", undefined)).toBe("mainnet");
+  });
+  it("shares no address between the two networks, and each USDC contract belongs to its issuer", () => {
+    const [t, m] = [profile("testnet"), profile("mainnet")];
+    for (const k of Object.keys(t) as (keyof typeof t)[]) expect(m[k], k).not.toBe(t[k]);
+    expect(new Asset("USDC", m.usdcIssuer).contractId(Networks.PUBLIC)).toBe(m.usdcContract);
+    expect(m.passphrase).toBe(Networks.PUBLIC);
   });
 });

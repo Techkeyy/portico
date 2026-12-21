@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "../router";
 import { parseUnits } from "../lib/amounts";
-import { MESSENGER, PORTICO, REFLECTOR, TRANSMITTER, USDC_CONTRACT, EXPLORER_STELLAR, portico } from "../lib/config";
+import { MESSENGER, PORTICO, REFLECTOR, TRANSMITTER, USDC_CONTRACT, EXPLORER_STELLAR, IS_MAINNET, MAX_SEND6, NETWORK, PROOF_BASE, PROOF_STELLAR, portico } from "../lib/config";
 import { PROOFS, STILL_TO_PROVE } from "../proof";
 import { ago, loadPrice, loadQuote, simulate, type Price } from "../sim";
 import { skyWord } from "../sky";
@@ -402,11 +402,11 @@ function Proof() {
                 )}
                 {p.facts && <ul className="pf">{p.facts.map((f) => <li key={f}>{f}</li>)}</ul>}
                 <p className="links">
-                  {p.baseTx && <a href={`https://sepolia.basescan.org/tx/${p.baseTx}`} target="_blank" rel="noopener noreferrer">Payment on Base</a>}
-                  {p.stellarTx && <a href={`${EXPLORER_STELLAR}/tx/${p.stellarTx}`} target="_blank" rel="noopener noreferrer">Landing on Stellar</a>}
-                  {p.claimTx && <a href={`${EXPLORER_STELLAR}/tx/${p.claimTx}`} target="_blank" rel="noopener noreferrer">Claim on Stellar</a>}
-                  {p.refundTx && <a href={`${EXPLORER_STELLAR}/tx/${p.refundTx}`} target="_blank" rel="noopener noreferrer">Refund on Stellar</a>}
-                  {p.mintTx && <a href={`https://sepolia.basescan.org/tx/${p.mintTx}`} target="_blank" rel="noopener noreferrer">Back on Base</a>}
+                  {p.baseTx && <a href={`${PROOF_BASE}/tx/${p.baseTx}`} target="_blank" rel="noopener noreferrer">Payment on Base</a>}
+                  {p.stellarTx && <a href={`${PROOF_STELLAR}/tx/${p.stellarTx}`} target="_blank" rel="noopener noreferrer">Landing on Stellar</a>}
+                  {p.claimTx && <a href={`${PROOF_STELLAR}/tx/${p.claimTx}`} target="_blank" rel="noopener noreferrer">Claim on Stellar</a>}
+                  {p.refundTx && <a href={`${PROOF_STELLAR}/tx/${p.refundTx}`} target="_blank" rel="noopener noreferrer">Refund on Stellar</a>}
+                  {p.mintTx && <a href={`${PROOF_BASE}/tx/${p.mintTx}`} target="_blank" rel="noopener noreferrer">Back on Base</a>}
                 </p>
               </article>
             ))}
@@ -431,7 +431,7 @@ const QA: [string, string][] = [
   ["Does the recipient need XLM first?", "No. That is the point. Portico sends the new address its first XLM out of the payment, so the recipient only has to sign once."],
   ["What does the setup cost?", "A small part of the payment, quoted before you send. It covers 2 XLM for the new account, priced at Reflector's XLM rate plus 5%, and a 0.2 XLM tip for whoever submits the landing. You also set the most it may take. If the setup would cost more than that, or more than the payment is worth, Portico does not do it and the money waits in full."],
   ["What if the recipient already has a Stellar account?", "If it can already hold USDC, the money goes straight through and nothing is charged. If it exists but has no USDC line, Portico tops it up only as far as needed."],
-  ["Is this real money?", "No. This is a testnet build. Test USDC has no value, and nothing here touches mainnet."],
+  ["Is this real money?", IS_MAINNET ? `Yes. This build runs on mainnet. The contract has not been audited, so payments are limited to ${Number(MAX_SEND6) / 1e6} USDC. Send only what you can afford to lose.` : "No. This is a testnet build. Test USDC has no value, and nothing here touches mainnet."],
   ["Who can stop or change Portico?", "Nobody. The contract has no admin, no pause, no upgrade path and no withdraw function for waiting money. The setup charge goes into a pool that refills the XLM Portico hands out."],
   ["What if the price is stale?", "Portico skips the setup. The money waits unchanged, and if nobody claims it, it goes back in full."],
   ["Technical details: what is a USDC line?", "On Stellar an address must open a trustline to an asset before it can hold it. Portico's claim step opens it and delivers the money in the same transaction, which is why the recipient signs only once."],
@@ -502,11 +502,11 @@ function Footer() {
       <div className="wrap foot-grid">
         <div>
           <p className="brand foot-brand">Portico</p>
-          <p>Send USDC from Base to a Stellar address that has never been used. Testnet only. No real money.</p>
-          <p className="links"><a href={REPO} target="_blank" rel="noopener noreferrer">GitHub</a> <a href="https://stellar.expert/explorer/testnet" target="_blank" rel="noopener noreferrer">Stellar Expert</a> <a href="https://developers.circle.com/cctp" target="_blank" rel="noopener noreferrer">Circle CCTP</a></p>
+          <p>Send USDC from Base to a Stellar address that has never been used. {IS_MAINNET ? "Mainnet. Real money, not audited." : "Testnet only. No real money."}</p>
+          <p className="links"><a href={REPO} target="_blank" rel="noopener noreferrer">GitHub</a> <a href={EXPLORER_STELLAR} target="_blank" rel="noopener noreferrer">Stellar Expert</a> <a href="https://developers.circle.com/cctp" target="_blank" rel="noopener noreferrer">Circle CCTP</a></p>
         </div>
         <div>
-          <h3>Contracts, Stellar testnet</h3>
+          <h3>Contracts, Stellar {NETWORK}</h3>
           <ul className="addrs">
             {portico() ? <Addr label="Portico" id={PORTICO} /> : <li><span className="al">Portico</span><span className="soon">Not deployed yet</span></li>}
             <Addr label="Circle transmitter" id={TRANSMITTER} />
@@ -536,7 +536,7 @@ export function Home() {
         <section className="hero" id="top">
           <div className="wrap hero-grid">
             <div className="hero-copy">
-              <p className="tag"><span>Stellar testnet</span></p>
+              <p className="tag"><span>Stellar {NETWORK}</span></p>
               <h1><Words text="They've never used Stellar." em="Pay them anyway." /></h1>
               <p className="lede">Send USDC from Base to a brand new Stellar address. The payment opens their account, waits safely, and is theirs with one signature. If they never claim it, it comes back to you.</p>
               <div className="cta">

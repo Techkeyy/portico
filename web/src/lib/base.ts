@@ -1,14 +1,17 @@
-// Base Sepolia side: wallet discovery (EIP-6963), approve + depositForBurnWithHook, receipts.
+// Base side: wallet discovery (EIP-6963), approve + depositForBurnWithHook, receipts.
 import { createPublicClient, decodeEventLog, fallback, encodeFunctionData, http, parseAbi, toHex, type Hex } from "viem";
-import { baseSepolia } from "viem/chains";
+import { base, baseSepolia } from "viem/chains";
 import {
   BASE_CHAIN_ID,
+  BASE_NAME,
   BASE_MESSAGE_TRANSMITTER,
   BASE_RPC,
   BASE_RPC_LOGS,
   BASE_TOKEN_MESSENGER,
   BASE_USDC,
   DOMAIN_STELLAR,
+  EXPLORER_BASE,
+  IS_MAINNET,
   FAST_THRESHOLD,
   PORTICO,
   STANDARD_THRESHOLD,
@@ -25,9 +28,11 @@ export const abi = parseAbi([
   "event MessageSent(bytes message)",
 ]);
 
-export const publicClient = () => createPublicClient({ chain: baseSepolia, transport: fallback([http(BASE_RPC), http(BASE_RPC_LOGS)]) });
+export const CHAIN = IS_MAINNET ? base : baseSepolia;
+
+export const publicClient = () => createPublicClient({ chain: CHAIN, transport: fallback([http(BASE_RPC), http(BASE_RPC_LOGS)]) });
 /** For log scans over thousands of blocks. */
-export const logsClient = () => createPublicClient({ chain: baseSepolia, transport: http(BASE_RPC_LOGS) });
+export const logsClient = () => createPublicClient({ chain: CHAIN, transport: http(BASE_RPC_LOGS) });
 
 // ---------- wallets ----------
 
@@ -66,7 +71,7 @@ export async function switchToBase(p: Eip1193): Promise<void> {
     if ((e as { code?: number }).code !== 4902) throw e;
     await p.request({
       method: "wallet_addEthereumChain",
-      params: [{ chainId, chainName: "Base Sepolia", nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }, rpcUrls: [BASE_RPC], blockExplorerUrls: ["https://sepolia.basescan.org"] }],
+      params: [{ chainId, chainName: BASE_NAME, nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }, rpcUrls: [BASE_RPC], blockExplorerUrls: [EXPLORER_BASE] }],
     });
   }
 }
@@ -77,7 +82,7 @@ export async function evmBalances(address: Hex): Promise<{ usdc: bigint; eth: bi
   return { usdc, eth };
 }
 
-/** EIP-5792: true when the wallet can run a batch atomically on Base Sepolia. */
+/** EIP-5792: true when the wallet can run a batch atomically on Base. */
 export async function supportsAtomicBatch(p: Eip1193, account: Hex): Promise<boolean> {
   try {
     const caps = (await p.request({ method: "wallet_getCapabilities", params: [account, [toHex(BASE_CHAIN_ID)]] })) as Record<string, { atomic?: { status?: string } }>;
@@ -179,5 +184,5 @@ export async function readBaseReceipt(hash: Hex): Promise<BaseReceipt> {
   return { kind: "ok", message: messageFromLogs(r.logs as never), blockTime: Number(block.timestamp) };
 }
 
-export const baseTx = (hash: string) => `https://sepolia.basescan.org/tx/${hash}`;
+export const baseTx = (hash: string) => `${EXPLORER_BASE}/tx/${hash}`;
 

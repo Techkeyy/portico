@@ -12,7 +12,7 @@ import {
   scValToNative,
   xdr,
 } from "@stellar/stellar-sdk";
-import { HORIZON, NETWORK_PASSPHRASE, PORTICO, SOROBAN_RPC, portico } from "./config.js";
+import { EXPLORER_STELLAR, HORIZON, NETWORK_PASSPHRASE, PORTICO, SOROBAN_RPC, USDC_ISSUER, portico } from "./config.js";
 import { bytesToHex, hexToBytes } from "./hook.js";
 
 export const server = () => new rpc.Server(SOROBAN_RPC);
@@ -136,8 +136,8 @@ export async function readStats(): Promise<{ floatXlm: bigint; till: bigint; tip
 
 export type AddressStatus = "invalid" | "missing" | "no_usdc" | "ready" | "contract";
 
-/** Circle's testnet USDC issuer. Its contract id must equal USDC_CONTRACT (checked in tests). */
-export const USDC_ISSUER = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+/** Circle's USDC issuer. Its contract id must equal USDC_CONTRACT (checked in tests, for both networks). */
+export { USDC_ISSUER };
 export const usdcAsset = () => new Asset("USDC", USDC_ISSUER);
 
 export function classify(address: string, account: { balances: { asset_type: string; asset_code?: string; asset_issuer?: string }[] } | null): AddressStatus {
@@ -250,4 +250,4 @@ export async function land(messageHex: string, attestationHex: string, signer: S
   return { hash: r.hash, id: r.ret ? bytesToHex(new Uint8Array(scValToNative(r.ret) as Uint8Array)) : null };
 }
 
-export const stellarTx = (hash: string) => `https://stellar.expert/explorer/testnet/tx/${hash}`;
+export const stellarTx = (hash: string) => `${EXPLORER_STELLAR}/tx/${hash}`;

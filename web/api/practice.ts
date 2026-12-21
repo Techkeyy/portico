@@ -2,7 +2,7 @@
 import { StrKey } from "@stellar/stellar-sdk";
 import type { Hex } from "viem";
 import { planBurn } from "../src/lib/base.js";
-import { PORTICO, portico } from "../src/lib/config.js";
+import { IS_MAINNET, PORTICO, portico } from "../src/lib/config.js";
 import { explainError } from "../src/lib/errors.js";
 import { burnGasless, evmAddress, usdcBalance } from "../src/lib/gasless.js";
 import { addressStatus } from "../src/lib/stellar.js";
@@ -14,6 +14,7 @@ const perIp = limiter(2, 60 * 60 * 1000);
 const global = limiter(30, 60 * 60 * 1000);
 
 export async function POST(req: Request): Promise<Response> {
+  if (IS_MAINNET) return bad("Practice payments are on testnet only.", 404); // never give away real money
   const body = await readJson(req);
   if (!body || !isG(body.to) || !StrKey.isValidEd25519PublicKey(body.to)) return bad("Send {\"to\": \"G...\"} with a Stellar address.");
   if (!portico()) return bad("Portico is not deployed for this build yet.", 503);

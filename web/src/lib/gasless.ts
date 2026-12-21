@@ -1,12 +1,11 @@
-// SERVER ONLY. A Base Sepolia burn from an EOA that holds USDC and no ETH: gas is paid in USDC
+// SERVER ONLY. A Base burn from an EOA that holds USDC and no ETH: gas is paid in USDC
 // through Circle's paymaster using EIP-7702 and ERC-4337 (the flow proven in burn7702.mjs).
 // Import this from api/ and scripts/ only, never from src/ pages. The key is a parameter.
 import { createPublicClient, encodePacked, http, maxUint256, type Hex } from "viem";
 import { createBundlerClient, toSimple7702SmartAccount } from "viem/account-abstraction";
 import { privateKeyToAccount } from "viem/accounts";
-import { baseSepolia } from "viem/chains";
 import { BASE_BUNDLER, BASE_PAYMASTER, BASE_RPC, BASE_TOKEN_MESSENGER, BASE_USDC } from "./config.js";
-import { abi, burnData, approveData, publicClient, type BurnPlan } from "./base.js";
+import { CHAIN, abi, burnData, approveData, publicClient, type BurnPlan } from "./base.js";
 
 const GAS_CAP = 5_000000n; // the most USDC the paymaster may pull for gas
 
@@ -30,13 +29,13 @@ export const burnGasless = (key: Hex, plan: BurnPlan) =>
 /** Run calls from an EOA through the USDC paymaster. Returns the Base transaction hash. */
 export async function sendGasless(key: Hex, calls: Call[]): Promise<Hex> {
   const owner = privateKeyToAccount(key);
-  const client = createPublicClient({ chain: baseSepolia, transport: http(BASE_RPC) });
+  const client = createPublicClient({ chain: CHAIN, transport: http(BASE_RPC) });
   const account = await toSimple7702SmartAccount({ client, owner });
   const rd = (functionName: "name" | "version" | "nonces", args: readonly unknown[] = []) =>
     client.readContract({ address: BASE_USDC, abi: permitAbi, functionName, args } as never) as Promise<never>;
   const [name, version, nonce] = (await Promise.all([rd("name"), rd("version"), rd("nonces", [owner.address])])) as [string, string, bigint];
   const signature = await owner.signTypedData({
-    domain: { name, version, chainId: baseSepolia.id, verifyingContract: BASE_USDC },
+    domain: { name, version, chainId: CHAIN.id, verifyingContract: BASE_USDC },
     types: { Permit: [{ name: "owner", type: "address" }, { name: "spender", type: "address" }, { name: "value", type: "uint256" }, { name: "nonce", type: "uint256" }, { name: "deadline", type: "uint256" }] },
     primaryType: "Permit",
     message: { owner: owner.address, spender: BASE_PAYMASTER, value: GAS_CAP, nonce, deadline: maxUint256 },
@@ -65,7 +64,7 @@ export async function sendGasless(key: Hex, calls: Call[]): Promise<Hex> {
   const delegated = !!code && code.toLowerCase() === ("0xef0100" + account.authorization!.address.slice(2)).toLowerCase();
   const authorization = delegated
     ? undefined
-    : await owner.signAuthorization({ chainId: baseSepolia.id, nonce: await client.getTransactionCount({ address: owner.address }), contractAddress: account.authorization!.address });
+    : await owner.signAuthorization({ chainId: CHAIN.id, nonce: await client.getTransactionCount({ address: owner.address }), contractAddress: account.authorization!.address });
   const hash = await bundler.sendUserOperation({
     authorization,
     calls,

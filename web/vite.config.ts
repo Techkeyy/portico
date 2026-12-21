@@ -1,5 +1,6 @@
 import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
+import { checkSettings } from "./src/lib/config";
 
 /** Runs the Vercel functions in api/ inside `npm run dev`, so the whole product works locally. */
 function localApi(): Plugin {
@@ -30,10 +31,23 @@ function localApi(): Plugin {
   };
 }
 
+/** Stops the build on wrong network settings. index.html says "Testnet." for search engines and link previews. A mainnet build must not. */
+function networkText(): Plugin {
+  let net = "testnet";
+  return {
+    name: "network-text",
+    config(c, { mode }) {
+      const env = { ...loadEnv(mode, c.root ?? process.cwd(), ""), ...process.env };
+      net = checkSettings(env.VITE_NETWORK, env.VITE_PORTICO);
+    },
+    transformIndexHtml: { order: "pre", handler: (html) => (net === "mainnet" ? html.replaceAll(" Testnet.", "") : html) },
+  };
+}
+
 export default defineConfig({
   // Tests must not depend on, or see, anything in .env.local.
   envDir: process.env.VITEST ? false : undefined,
-  plugins: [react(), ...(process.env.VITEST ? [] : [localApi()])],
+  plugins: [react(), networkText(), ...(process.env.VITEST ? [] : [localApi()])],
   // Tests run as if the contract were deployed at the Circle messenger's id (any valid C address).
   test: { include: ["test/**/*.test.ts"], env: { VITE_PORTICO: "CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP" } },
 } as never);
