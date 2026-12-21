@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PORTICO } from "../src/lib/config";
+import { BASE, PORTICO } from "../src/lib/config";
 import { addressToRaw, encodeHook } from "../src/lib/hook";
 import { derive, track, type Facts } from "../src/lib/track";
 import type { Payment } from "../src/lib/stellar";
@@ -72,9 +72,9 @@ describe("derive", () => {
     expect(derive(f({ payment: pay({ status: "Refunded", origin: { kind: "stellar", from: G } }) })).state).toBe("refunded");
   });
   it("failed: Base transaction reverted", () => {
-    const t = derive(f({ base: { kind: "reverted" }, iris: none }));
+    const t = derive(f({ source: BASE, base: { kind: "reverted" }, iris: none }));
     expect(t.state).toBe("failed");
-    expect(t.reason).toMatch(/Base/);
+    expect(t.reason).toMatch(/on Base Sepolia failed/);
   });
   it("failed: a burn that is not for Portico", () => {
     const other = makeMessage({ hook, nonce: 7 }); // default mint recipient differs

@@ -2,7 +2,7 @@
 
 **[Live site](https://portico-topaz.vercel.app)** · **[A real payment](https://portico-topaz.vercel.app/pay/0xcc6375885639da9c105309a250e6bfd90919a3aaaeb8c215bee63d6fcdec2d94)** · **[Contract](https://stellar.expert/explorer/testnet/contract/CCENLIZKYNXOZWMHFTCEJ25KZ6PE63PQB64225T3YF3TRZYEVCIN5IMA)** · [Security review](docs/SECURITY.md)
 
-**Pay someone in USDC on Stellar before they have ever used Stellar.** You send from Base. The payment opens their account, waits safely, and is theirs with one signature. If they never claim it, it goes back to you on Base.
+**Pay someone in USDC on Stellar before they have ever used Stellar.** You send from Base, Ethereum, Arbitrum or Optimism. The payment opens their account, waits safely, and is theirs with one signature. If they never claim it, it goes back to you on Base.
 
 > *"Why can't I send USDC to a brand new Stellar address?"*
 
@@ -10,7 +10,7 @@ A new Stellar address cannot hold USDC. It first needs XLM to exist, then a USDC
 
 Today someone has to fund the account first. With Portico, the payment does.
 
-Built for Stellar Hacks: Full Orbit, December 2026. It runs on Stellar testnet and Base Sepolia, with test money only.
+Built for Stellar Hacks: Full Orbit, December 2026. It runs on Stellar testnet and on the Sepolia testnets of Base, Ethereum, Arbitrum and Optimism, with test money only.
 
 ## The same payment, three ways
 
@@ -45,9 +45,19 @@ The contract on Stellar testnet: [`CCENLIZKYNXOZWMHFTCEJ25KZ6PE63PQB64225T3YF3TR
 
 The missing 0.28 USDC paid for the 2 XLM that opened the account, and for landing the payment.
 
+**From the other chains.** The contract does not care where the USDC was burned, so adding a chain was a change to the site and the server, not to the contract. One run from each:
+
+| Chain | Paid | Landed on Stellar | Ended |
+|---|---|---|---|
+| Ethereum Sepolia | [`0x687b9735...`](https://sepolia.etherscan.io/tx/0x687b9735a73cab9904dc2747153eb93a4c4e01c4745ebf07fe9cca7357316186) | [`708cbce2...`](https://stellar.expert/explorer/testnet/tx/708cbce256dc1dbaf613d0c776882d37844508825262e835a4fff0238c70c96d) | [claimed](https://stellar.expert/explorer/testnet/tx/08fda2ebe00c47d7cf4630f4e6d66c8e691bfa5221f62ca82b9bc377e0d78d9a), 1.7436351 USDC received |
+| OP Sepolia | [`0x872afb8b...`](https://sepolia-optimism.etherscan.io/tx/0x872afb8b09f14c855cd8c98c6a48c48197f975fca28a08d9b998cb5fa806ee70) | [`0f2d1fb0...`](https://stellar.expert/explorer/testnet/tx/0f2d1fb0a709fff0a46f413967a89b361be152510f3e1a45f458361ac5a0665f) | [claimed](https://stellar.expert/explorer/testnet/tx/609ba136328a40d44d3d6802862253241f4afbfaba7f9d24dabed026636c28ba), 1.7438079 USDC received |
+| Arbitrum Sepolia | [`0xb75f31d2...`](https://sepolia.arbiscan.io/tx/0xb75f31d248a7d04660953ddccf69cf702d346187b542af163eb9eb2601caf937) | [`586cc588...`](https://stellar.expert/explorer/testnet/tx/586cc588e6d0c646766889a8bf56e8398d39a7dbb684e00e81903240b7f20286) | never claimed: [refunded](https://stellar.expert/explorer/testnet/tx/59c0d4b5717c213115a8d0bf1dd42e06eda831e1b505bd9f9e3bf5eb155cc234), [1.743526 USDC minted back on Arbitrum](https://sepolia.arbiscan.io/tx/0x319986f437bb1a4be9fdf167a4199ebb3ca5cf89c9c9c5c0ad6da0313c88bca8) |
+
+Each sent 2 USDC.
+
 ## How it works
 
-1. **Pay.** The sender burns USDC on Base through Circle's CCTP. The message names Portico as the only contract that may receive it, and carries the recipient, the refund address, the most the setup may cost, and how long the recipient has.
+1. **Pay.** The sender burns USDC on Base, Ethereum, Arbitrum or Optimism through Circle's CCTP. The message names Portico as the only contract that may receive it, and carries the recipient, the refund address, the most the setup may cost, and how long the recipient has.
 2. **Land.** Anyone submits Circle's signed message to `land`. If the recipient can already hold USDC, they are paid at once.
 3. **Set up.** If not, Portico sends them 2 XLM, which creates the account, and takes that XLM's price out of the payment, using the Reflector price. The XLM belongs to the recipient.
 4. **Claim.** The recipient signs `claim` once. It opens the USDC line and pays them in the same transaction.
@@ -75,7 +85,7 @@ npm run dev
 
 Open the address it prints. Quotes, address checks and payment pages read the live testnet with no keys. For example, `/pay/0xcc6375885639da9c105309a250e6bfd90919a3aaaeb8c215bee63d6fcdec2d94` shows the payment above.
 
-To submit landings, refunds and practice payments from your own machine, add the server keys listed in [`web/.env.example`](web/.env.example). `npm run e2e` then runs a whole payment from the command line, and `npm run e2e -- --refund` runs a refund.
+To submit landings, refunds and practice payments from your own machine, add the server keys listed in [`web/.env.example`](web/.env.example). `npm run e2e` then runs a whole payment from the command line, and `npm run e2e -- --refund` runs a refund. Set `E2E_FROM` to `eth`, `arb` or `op` to pay from another chain. From Ethereum the wallet also needs a little ETH for gas.
 
 Tests:
 
@@ -110,13 +120,15 @@ We also paid from MetaMask to a never-used address and claimed in Varial (former
 | `contracts/portico/src/lib.rs` | Entry points and the life of a payment |
 | `contracts/portico/src/message.rs` | Reads Circle's message and the sender's instructions |
 | `contracts/portico/src/pricing.rs` | Reflector price, freshness check, setup cost |
-| `web/src/lib/track.ts` | Works out where a payment stands from its Base hash alone |
-| `web/src/lib/refunds.ts` | Checks a refund is really ours before finishing it on Base |
+| `web/src/lib/track.ts` | Works out where a payment stands from its transaction hash alone, on whichever chain it was sent |
+| `web/src/lib/refunds.ts` | Checks a refund is really ours before finishing it on the sender's chain |
 | `web/api/` | Submits landings and refunds, sends practice payments |
 | `docs/SPEC.md` | The contract's rules, the result of every ending, known limits |
 
 ## Limits
 
+- Circle's gas service turns down payments on Ethereum Sepolia without giving a reason. Where it does, our server pays gas in ETH instead. People paying from their own wallet are not affected, because the wallet pays gas.
+- The practice payment (test money, no wallet) is from Base only.
 - Live on testnet only so far. The code also builds for mainnet (`VITE_NETWORK=mainnet` with `VITE_PORTICO` set to a mainnet contract), but we have not deployed there yet. By our estimate a mainnet landing costs its submitter about 0.10 XLM in storage, against a 0.2 XLM tip. The contract has not been audited, so the mainnet site limits a payment to 20 USDC. The contract itself has no such limit.
 - MetaMask's Stellar signing works on mainnet only, so on testnet the recipient uses another Stellar wallet or the practice key. We have not tested a MetaMask claim.
 - What the setup spent is not refunded: the recipient keeps that XLM even if they never claim.

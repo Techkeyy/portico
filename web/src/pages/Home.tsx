@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "../router";
 import { parseUnits } from "../lib/amounts";
-import { MESSENGER, PORTICO, REFLECTOR, TRANSMITTER, USDC_CONTRACT, EXPLORER_STELLAR, IS_MAINNET, MAX_SEND6, NETWORK, PROOF_BASE, PROOF_STELLAR, portico } from "../lib/config";
+import { MESSENGER, PORTICO, REFLECTOR, TRANSMITTER, USDC_CONTRACT, EXPLORER_STELLAR, IS_MAINNET, MAX_SEND6, SOURCE_WORDS, proofChain, NETWORK, PROOF_STELLAR, portico } from "../lib/config";
 import { PROOFS, STILL_TO_PROVE } from "../proof";
 import { ago, loadPrice, loadQuote, simulate, type Price } from "../sim";
 import { skyWord } from "../sky";
@@ -16,7 +16,7 @@ type Frame = { props: Omit<MachineProps, "label" | "sky"> & { sky?: number }; li
 
 const FRAMES: Record<Mode, Frame[]> = {
   portico: [
-    { props: { columns: 0, lamp: false, parcel: "far", door: "shut" }, line: "The payment leaves Base." },
+    { props: { columns: 0, lamp: false, parcel: "far", door: "shut" }, line: "The payment leaves the sender's chain." },
     { props: { columns: 0, lamp: false, parcel: "near", door: "shut" }, line: "Circle confirms it is real." },
     { props: { columns: 0, lamp: false, parcel: "step", door: "shut" }, line: "It lands at Portico. No account exists yet." },
     { props: { columns: 1, lamp: true, parcel: "step", door: "shut" }, line: "Portico opens their account. The lamp lights and the money waits." },
@@ -24,7 +24,7 @@ const FRAMES: Record<Mode, Frame[]> = {
     { props: { columns: 3, lamp: true, parcel: "inside", door: "open", sky: 0.1 }, line: "The money goes in. It is theirs." },
   ],
   plain: [
-    { props: { columns: 0, lamp: false, parcel: "far", door: "shut" }, line: "The payment leaves Base." },
+    { props: { columns: 0, lamp: false, parcel: "far", door: "shut" }, line: "The payment leaves the sender's chain." },
     { props: { columns: 0, lamp: false, parcel: "near", door: "shut" }, line: "Circle confirms it is real." },
     { props: { columns: 0, lamp: false, parcel: "step", door: "shut" }, line: "It arrives at an address that has no account." },
     { props: { columns: 0, lamp: false, parcel: "step", door: "shut", refused: true }, line: "There is nowhere to put it. Stellar refuses it." },
@@ -243,7 +243,7 @@ function Problem() {
 /* ---------- 02 how it works ---------- */
 
 const STEPS = [
-  { n: 1, t: "Pay from Base", d: "Send USDC from a Base wallet. You give the recipient's Stellar address and the most the setup may take.", icon: "coin" },
+  { n: 1, t: "Pay from your chain", d: `Send USDC from a wallet on ${SOURCE_WORDS}. You give the recipient's Stellar address and the most the setup may take.`, icon: "coin" },
   { n: 2, t: "Circle confirms", d: "Circle checks that the payment is real and signs it. Portico cannot skip or speed up this step.", icon: "seal" },
   { n: 3, t: "Portico opens the account", d: "Anyone can submit the landing. Portico sends the new address its first 2 XLM out of the payment and holds the rest.", icon: "door" },
   { n: 4, t: "They sign once", d: "The recipient opens a link and taps Claim. One signature opens the USDC line and the money arrives.", icon: "pen" },
@@ -358,7 +358,7 @@ function Trust() {
         <Reveal>
           <h3 className="sub">What you do trust</h3>
           <div className="trio">
-            <div className="card plain"><h4>Circle's confirmation</h4><p>Portico believes Circle when it says the USDC was burned on Base.</p></div>
+            <div className="card plain"><h4>Circle's confirmation</h4><p>Portico believes Circle when it says the USDC was burned on the sender's chain.</p></div>
             <div className="card plain"><h4>Reflector's price</h4><p>The setup charge uses Reflector's XLM price. If the price is old or missing, Portico skips the setup and the money waits in full.</p></div>
             <div className="card plain"><h4>Somebody submitting</h4><p>Someone has to send the transactions. Anyone can. We run a relayer that does it by default, and opening an account pays it a small tip.</p></div>
           </div>
@@ -402,11 +402,11 @@ function Proof() {
                 )}
                 {p.facts && <ul className="pf">{p.facts.map((f) => <li key={f}>{f}</li>)}</ul>}
                 <p className="links">
-                  {p.baseTx && <a href={`${PROOF_BASE}/tx/${p.baseTx}`} target="_blank" rel="noopener noreferrer">Payment on Base</a>}
+                  {p.baseTx && <a href={`${proofChain(p.chain).explorer}/tx/${p.baseTx}`} target="_blank" rel="noopener noreferrer">Payment on {proofChain(p.chain).name}</a>}
                   {p.stellarTx && <a href={`${PROOF_STELLAR}/tx/${p.stellarTx}`} target="_blank" rel="noopener noreferrer">Landing on Stellar</a>}
                   {p.claimTx && <a href={`${PROOF_STELLAR}/tx/${p.claimTx}`} target="_blank" rel="noopener noreferrer">Claim on Stellar</a>}
                   {p.refundTx && <a href={`${PROOF_STELLAR}/tx/${p.refundTx}`} target="_blank" rel="noopener noreferrer">Refund on Stellar</a>}
-                  {p.mintTx && <a href={`${PROOF_BASE}/tx/${p.mintTx}`} target="_blank" rel="noopener noreferrer">Back on Base</a>}
+                  {p.mintTx && <a href={`${proofChain(p.chain).explorer}/tx/${p.mintTx}`} target="_blank" rel="noopener noreferrer">Back on {proofChain(p.chain).name}</a>}
                 </p>
               </article>
             ))}
@@ -502,7 +502,7 @@ function Footer() {
       <div className="wrap foot-grid">
         <div>
           <p className="brand foot-brand">Portico</p>
-          <p>Send USDC from Base to a Stellar address that has never been used. {IS_MAINNET ? "Mainnet. Real money, not audited." : "Testnet only. No real money."}</p>
+          <p>Send USDC from {SOURCE_WORDS} to a Stellar address that has never been used. {IS_MAINNET ? "Mainnet. Real money, not audited." : "Testnet only. No real money."}</p>
           <p className="links"><a href={REPO} target="_blank" rel="noopener noreferrer">GitHub</a> <a href={EXPLORER_STELLAR} target="_blank" rel="noopener noreferrer">Stellar Expert</a> <a href="https://developers.circle.com/cctp" target="_blank" rel="noopener noreferrer">Circle CCTP</a></p>
         </div>
         <div>
@@ -538,7 +538,7 @@ export function Home() {
             <div className="hero-copy">
               <p className="tag"><span>Stellar {NETWORK}</span></p>
               <h1><Words text="They've never used Stellar." em="Pay them anyway." /></h1>
-              <p className="lede">Send USDC from Base to a brand new Stellar address. The payment opens their account, waits safely, and is theirs with one signature. If they never claim it, it comes back to you.</p>
+              <p className="lede">Send USDC from {SOURCE_WORDS} to a brand new Stellar address. The payment opens their account, waits safely, and is theirs with one signature. If they never claim it, it comes back to you.</p>
               <div className="cta">
                 <Link to="/app" className="btn ink">Send a payment</Link>
                 <button type="button" className="btn ghost" onClick={watch}>Watch it work</button>

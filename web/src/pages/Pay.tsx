@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { EXPLORER_STELLAR } from "../lib/config";
+import { EXPLORER_STELLAR, sourceByKey } from "../lib/config";
 import { explainError } from "../lib/errors";
 import { practiceAddress, practiceSigner } from "../lib/practice";
 import { claim } from "../lib/stellar";
@@ -10,7 +10,7 @@ import { span } from "../sim";
 import { Header } from "../ui/Header";
 import { Machine } from "../ui/Machine";
 import { Action, CopyButton, Legend, money, shortAddr } from "../ui/bits";
-import { machineFor, wordsFor } from "../ui/describe";
+import { fromName, machineFor, wordsFor } from "../ui/describe";
 
 type Msg = { kind: "ok" | "bad" | "wait"; text: string; tx?: string } | null;
 
@@ -137,9 +137,9 @@ export function PayView(p: PayViewProps) {
         <dl className="facts wide">
           <div><dt>To</dt><dd>{t.recipient ? <><code>{shortAddr(t.recipient)}</code> <CopyButton text={t.recipient} label="recipient address" /></> : "No readable recipient"}</dd></div>
           {t.deadline !== null && t.state !== "delivered" && <div><dt>Claim window</dt><dd>{left !== null && left > 0 ? `Closes ${when(t.deadline)}` : `Closed ${when(t.deadline)}`}</dd></div>}
-          {t.refundTo && <div><dt>Refund address on Base</dt><dd><code>{shortAddr(t.refundTo)}</code></dd></div>}
+          {t.refundTo && <div><dt>Refund address on {fromName(t)}</dt><dd><code>{shortAddr(t.refundTo)}</code></dd></div>}
           <div><dt>Links</dt><dd>
-            <a href={t.links.base} target="_blank" rel="noopener noreferrer">Base transaction</a>
+            {t.links.base && <a href={t.links.base} target="_blank" rel="noopener noreferrer">Payment on {fromName(t)}</a>}
             {([["Landed on Stellar", t.txs?.landed], ["Paid out", t.txs?.delivered], ["Refund on Stellar", t.refundTx ?? t.txs?.refunded]] as const).map(([name, tx]) => tx && (
               <span key={name}> <a href={`${EXPLORER_STELLAR}/tx/${tx}`} target="_blank" rel="noopener noreferrer">{name}</a></span>
             ))}
@@ -159,8 +159,8 @@ export function PayView(p: PayViewProps) {
   );
 }
 
-export function Pay({ hash }: { hash: string }) {
-  const [t, setT] = useState<Track>(emptyTrack(hash));
+export function Pay({ hash, from }: { hash: string; from?: string | null }) {
+  const [t, setT] = useState<Track>(() => ({ ...emptyTrack(hash, sourceByKey(from)) }));
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
   const [wallets, setWallets] = useState<WalletInfo[] | null>(null);
   const [msg, setMsg] = useState<Msg>(null);
@@ -174,7 +174,7 @@ export function Pay({ hash }: { hash: string }) {
   useEffect(() => {
     let stop = false;
     const tick = async () => {
-      const n = await track(hash, last.current);
+      const n = await track(hash, last.current, from);
       if (stop) return;
       last.current = n;
       setT(n);
@@ -186,7 +186,7 @@ export function Pay({ hash }: { hash: string }) {
       nextLand.current = Infinity;
       let final = false;
       try {
-        const r = await fetch("/api/land", { method: "POST", body: JSON.stringify({ burn: hash }) });
+        const r = await fetch("/api/land", { method: "POST", body: JSON.stringify({ burn: hash, from: last.current.source ?? from ?? undefined }) });
         if (!r.ok) {
           final = r.status === 422; // it will never be accepted, so say why and stop
           const j = (await r.json().catch(() => ({}))) as { error?: string };
@@ -235,7 +235,7 @@ export function Pay({ hash }: { hash: string }) {
       const r = await fetch("/api/refund", { method: "POST", body: JSON.stringify({ id: t.id }) });
       const j = (await r.json()) as { error?: string; status?: string; note?: string; stellarTx?: string };
       if (!r.ok && r.status !== 202) setMsg({ kind: "bad", text: j.error ?? "That did not work. The money is still safe." });
-      else setMsg({ kind: j.status === "refunded" ? "ok" : "wait", text: j.status === "refunded" ? "Sent back. Base will show it shortly." : "Stellar has sent it back. Base is confirming it.", tx: j.stellarTx });
+      else setMsg({ kind: j.status === "refunded" ? "ok" : "wait", text: j.status === "refunded" ? `Sent back. ${fromName(t)} will show it shortly.` : `Stellar has sent it back. ${fromName(t)} is confirming it.`, tx: j.stellarTx });
       poke.current();
     } catch (e) {
       setMsg({ kind: "bad", text: explainError(e) });

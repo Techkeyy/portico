@@ -1,5 +1,6 @@
 // From a tracked payment to the picture and the words. Type-only import: the landing page never loads the tracker.
 import type { Track } from "../lib/track";
+import { sourceByKey } from "../lib/config";
 import { skyForRemaining } from "../sky";
 import { span } from "../sim";
 import type { MachineProps } from "./Machine";
@@ -11,6 +12,9 @@ const when = (sec: number) =>
   new Date(sec * 1000).toLocaleString("en", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
 
 /** The contract has the final word: a payment it holds for a recipient is not bad hook data, whatever the message decoder said. */
+/** The chain the payment came from, in words. */
+export const fromName = (t: Pick<Track, "source">) => sourceByKey(t.source)?.name ?? "the sending chain";
+
 export const badNote = (t: Track) => t.badHook && t.recipient === null;
 
 export function machineFor(t: Track, now: number): MachineProps {
@@ -20,7 +24,7 @@ export function machineFor(t: Track, now: number): MachineProps {
   let m: MachineProps;
   switch (t.state) {
     case "sending":
-      m = { ...base, sky: 0.1, label: "The parcel is on its way from Base. No columns stand yet." };
+      m = { ...base, sky: 0.1, label: `The parcel is on its way from ${fromName(t)}. No columns stand yet.` };
       break;
     case "circle":
       m = { ...base, sky: 0.1, parcel: "near", label: "The parcel waits while Circle confirms it. No columns stand yet." };
@@ -57,7 +61,7 @@ export function wordsFor(t: Track, now: number): Words {
   const left = t.deadline === null ? null : t.deadline - now;
   switch (t.state) {
     case "sending":
-      return { kind: "wait", head: "On its way from Base", body: "The payment was sent. Base is confirming it. Nothing has reached Stellar yet. If this stays for more than a few minutes, check that the link is right." };
+      return { kind: "wait", head: `On its way from ${fromName(t)}`, body: `The payment was sent. ${fromName(t)} is confirming it. Nothing has reached Stellar yet. If this stays for more than a few minutes, check that the link is right.` };
     case "circle":
       return { kind: "wait", head: "Circle is confirming it", body: "Circle checks the payment before it can arrive on Stellar. This often takes seconds, sometimes a few minutes. You can leave this page open." };
     case "landing":
@@ -84,9 +88,9 @@ export function wordsFor(t: Track, now: number): Words {
             : "The claim window is over. Anyone can send the money back to the sender. A late claim still works until that happens. What the setup already spent is not returned.",
       };
     case "refunding":
-      return { kind: "wait", head: "Going back to the sender", body: "Stellar has released the money. Base is minting it back to the sender's address. It is not home until Base confirms." };
+      return { kind: "wait", head: "Going back to the sender", body: `Stellar has released the money. ${fromName(t)} is minting it back to the sender's address. It is not home until ${fromName(t)} confirms.` };
     case "refunded":
-      return { kind: "done", head: "Back with the sender", body: "The money was sent back and Base has confirmed it. What the setup already spent was not returned." };
+      return { kind: "done", head: "Back with the sender", body: `The money was sent back and ${fromName(t)} has confirmed it. What the setup already spent was not returned.` };
     case "failed":
       return { kind: "stop", head: "This payment did not go through", body: t.reason ?? "No money moved." };
     default:

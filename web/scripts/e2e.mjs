@@ -4,6 +4,7 @@
 //   node scripts/e2e.mjs --late     600 second window, claim after it has closed
 //   node scripts/e2e.mjs --ready    claim, then pay the same address again: no setup, no second signature
 //   node scripts/e2e.mjs --check    read-only: check env names, the contract and Iris. Sends nothing.
+// E2E_FROM picks the chain to pay from: base (default), eth, arb or op.
 // E2E_AMOUNT sets the whole USDC to send (default 5). Reads keys from env names only (see .env.example). Never prints a key.
 import { createServer } from "vite";
 import { Keypair } from "@stellar/stellar-sdk";
@@ -24,15 +25,17 @@ try {
     ["config", "amounts", "stellar", "base", "iris", "gasless", "track", "hook"].map((m) => load(`/src/lib/${m}.ts`)),
   );
   if (!cfg.portico()) throw new Error("Set VITE_PORTICO to the deployed contract id.");
+  const src = cfg.sourceByKey(process.env.E2E_FROM ?? "base");
+  if (!src) throw new Error(`E2E_FROM must be one of ${cfg.SOURCES.map((s) => s.key).join(", ")}.`);
   const senderKey = process.env.E2E_SENDER_KEY || need("PRACTICE_BASE_KEY");
   const relayerSecret = need("RELAYER_STELLAR_SECRET");
   const relayer = st.keypairSigner(Keypair.fromSecret(relayerSecret));
   const sender = gasless.evmAddress(senderKey);
-  log("contract", cfg.PORTICO, "| sender", sender);
+  log("contract", cfg.PORTICO, "| sender", sender, "| from", src.name);
   log("stats", await st.readStats());
-  log("fast fee bps", await iris.fastFeeBps());
+  log("fast fee bps", await iris.fastFeeBps(undefined, src.domain));
   if (args.has("--check")) {
-    log("Base USDC", amt.fmtBase(await gasless.usdcBalance(sender)));
+    log(src.name, "USDC", amt.fmtBase(await gasless.usdcBalance(sender, src)));
     process.exit(0);
   }
 
@@ -44,24 +47,24 @@ try {
   const amount6 = BigInt(process.env.E2E_AMOUNT ?? 5) * 1_000000n;
   const quote = await st.readQuote(to, amt.baseToStellar(amount6));
   log("quote", quote);
-  const before = await gasless.usdcBalance(sender);
+  const before = await gasless.usdcBalance(sender, src);
 
-  // Burn on Base, wait for Circle, land on Stellar.
+  // Burn on the source chain, wait for Circle, land on Stellar.
   const pay = async (q, window) => {
-    const plan = await base.planBurn({ to, amount6, maxCharge7: q.charge * 2n || 1_0000000n, window, refundEvm: sender });
-    const burn = await gasless.burnGasless(senderKey, plan);
-    log("burn", base.baseTx(burn));
+    const plan = await base.planBurn({ to, amount6, maxCharge7: q.charge * 2n || 1_0000000n, window, refundEvm: sender }, src);
+    const burn = await gasless.burnGasless(senderKey, plan, src);
+    log("burn", base.baseTx(burn, src));
 
     let t;
     for (let i = 0; i < 120; i++) {
-      t = await trk.track(burn, t);
+      t = await trk.track(burn, t, src.key);
       log("state", t.state);
       if (t.state === "landing") break;
       if (t.state === "failed") throw new Error(t.reason);
       await sleep(5000);
     }
     if (t.state !== "landing") throw new Error("Circle did not attest in time.");
-    const m = await iris.fetchIris(burn);
+    const m = await iris.fetchIris(burn, undefined, src.domain);
     const landed = await st.land(m.message, m.attestation, relayer);
     log("landed", st.stellarTx(landed.hash), "id", landed.id);
     const id = landed.id ?? m.nonce;
@@ -69,9 +72,12 @@ try {
     log("payment", p);
     const circleFee = amt.baseToStellar(amount6) - p.amount - p.charge;
     log("setup charge quoted", q.charge, "taken", p.charge, "| Circle fee", circleFee);
+    lastBurn = burn;
     return { id, p };
   };
+  let lastBurn;
   const { id, p } = await pay(quote, refundMode || lateMode ? 600 : 0);
+  const t0Burn = lastBurn;
   const waitForClose = async () => {
     const wait = Math.max(0, p.deadline - Math.floor(Date.now() / 1000)) + 5;
     log(`waiting ${wait}s for the claim window to close`);
@@ -111,9 +117,12 @@ try {
     if (m2.status !== "complete") throw new Error("Circle did not attest the refund in time. Re-run the Base step with api/refund.");
     const { encodeFunctionData, parseAbi } = await import("viem");
     const data = encodeFunctionData({ abi: parseAbi(["function receiveMessage(bytes message, bytes attestation) returns (bool)"]), functionName: "receiveMessage", args: [m2.message, m2.attestation] });
-    const baseTx = await gasless.sendGasless(need("RELAYER_BASE_KEY"), [{ to: cfg.BASE_MESSAGE_TRANSMITTER, data }]);
-    log("refund minted on Base", base.baseTx(baseTx));
-    const after = await gasless.usdcBalance(sender);
+    const baseTx = await gasless.sendCalls(need("RELAYER_BASE_KEY"), [{ to: src.transmitter, data }], src);
+    log("refund minted on", src.name, base.baseTx(baseTx, src));
+    const t2 = await trk.track(t0Burn, undefined, src.key);
+    log("tracker says", t2.state);
+    if (t2.state !== "refunded") throw new Error("The tracker does not see the refund as home.");
+    const after = await gasless.usdcBalance(sender, src);
     log("sender USDC before", amt.fmtBase(before), "after", amt.fmtBase(after), "(gas is paid in USDC, so expect a small difference plus any charge)");
   }
 } finally {

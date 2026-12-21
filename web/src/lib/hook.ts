@@ -67,7 +67,7 @@ export function buildHook(to: string, opts: { maxCharge: bigint; window?: number
   const { kind, raw } = addressToRaw(to);
   const refund = new Uint8Array(32);
   if (opts.refundEvm) {
-    if (!/^0x[0-9a-fA-F]{40}$/.test(opts.refundEvm)) throw new Error("Refund address is not a Base address.");
+    if (!/^0x[0-9a-fA-F]{40}$/.test(opts.refundEvm)) throw new Error("The refund address is not a wallet address starting with 0x.");
     refund.set(hexToBytes(opts.refundEvm), 12);
   }
   return encodeHook({ kind, recipient: raw, refund, maxCharge: opts.maxCharge, window: opts.window ?? 0 });

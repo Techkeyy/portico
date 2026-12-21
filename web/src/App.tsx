@@ -17,7 +17,7 @@ export default function App() {
   return (
     <Suspense fallback={<Loading />}>
       {loc.path === "/app" && <Send />}
-      {loc.path === "/pay" && loc.hash && <Pay hash={loc.hash} />}
+      {loc.path === "/pay" && loc.hash && <Pay hash={loc.hash} from={loc.params.get("from")} />}
       {loc.path === "/dev" && DevStates && <DevStates />}
     </Suspense>
   );

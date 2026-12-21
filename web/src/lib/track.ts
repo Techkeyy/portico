@@ -1,10 +1,10 @@
-// Track one payment from a Base burn hash alone. Stateless: Base, Iris and the contract are the only sources.
+// Track one payment from its burn hash alone, on whichever chain it was sent. Stateless: that chain, Iris and the contract are the only sources.
 import type { Hex } from "viem";
 import { baseToStellar } from "./amounts.js";
-import { PORTICO, portico } from "./config.js";
+import { BASE, PORTICO, SOURCES, portico, sourceByDomain, sourceByKey, type Source, type SourceKey } from "./config.js";
 import { addressToRaw, decodeHook, isZero, rawToAddress } from "./hook.js";
-import { baseTx, readBaseReceipt, type BaseReceipt } from "./base.js";
-import { fetchIris, type IrisResult } from "./iris.js";
+import { baseTx, findSource, readBaseReceipt, type BaseReceipt } from "./base.js";
+import { fetchIris, fetchIrisAny, type IrisResult } from "./iris.js";
 import { eq, evmFrom32, parseBurnMessage, type BurnMessage } from "./message.js";
 import { refundLeg } from "./refunds.js";
 import { paymentTxs, readPayment, type Payment, type PaymentTxs } from "./stellar.js";
@@ -20,6 +20,8 @@ export type TrackStateName = "sending" | "circle" | "landing" | "waiting" | "del
 export type Track = {
   state: TrackStateName;
   hash: string;
+  /** The chain the payment was sent from, once known. */
+  source: SourceKey | null;
   id: string | null; // payment id on Stellar (the Circle nonce), once Circle has attested
   recipient: string | null;
   sent: bigint | null; // USDC the sender burned, 7 decimals
@@ -31,13 +33,16 @@ export type Track = {
   txs: PaymentTxs | null; // Stellar transactions, for links; null when not looked up
   badHook: boolean;
   reason: string | null; // plain sentence for failed, unknown
-  links: { base: string; stellar?: string };
+  /** The payment on its own chain; absent while no chain knows the hash. */
+  links: { base?: string; stellar?: string };
 };
 
 /** Everything the derivation needs. `payment: undefined` means not read (contract unset or unreachable). */
 export type Facts = {
   hash: string;
   now: number;
+  /** The chain the burn is on; undefined while no chain knows the transaction. */
+  source?: Source;
   base: BaseReceipt;
   iris: IrisResult;
   payment: Payment | null | undefined;
@@ -45,8 +50,8 @@ export type Facts = {
   refund?: { stellarTx: string | null; minted: "yes" | "no" | "unknown" };
 };
 
-export function emptyTrack(hash: string): Track {
-  return { state: "sending", hash, id: null, recipient: null, sent: null, receives: null, charge: null, deadline: null, refundTo: null, refundTx: null, txs: null, badHook: false, reason: null, links: { base: baseTx(hash) } };
+export function emptyTrack(hash: string, s?: Source): Track {
+  return { state: "sending", hash, source: s?.key ?? null, id: null, recipient: null, sent: null, receives: null, charge: null, deadline: null, refundTo: null, refundTx: null, txs: null, badHook: false, reason: null, links: { base: s ? baseTx(hash, s) : undefined } };
 }
 
 function isPortico(m: BurnMessage): boolean {
@@ -57,7 +62,7 @@ function isPortico(m: BurnMessage): boolean {
 
 /** Pure. All the state logic lives here. */
 export function derive(f: Facts): Track {
-  const t = emptyTrack(f.hash);
+  const t = emptyTrack(f.hash, f.source);
   const messageHex = f.base.kind === "ok" && f.base.message ? f.base.message : f.iris.status !== "none" && f.iris.message ? f.iris.message : null;
   let msg: BurnMessage | null = null;
   if (messageHex) {
@@ -105,7 +110,7 @@ export function derive(f: Facts): Track {
     return { ...t, state: refundable ? "refundable" : "waiting" };
   }
 
-  if (f.base.kind === "reverted") return { ...t, state: "failed", reason: "The payment transaction on Base failed. No money moved." };
+  if (f.base.kind === "reverted") return { ...t, state: "failed", reason: `The payment transaction on ${f.source?.name ?? "the sending chain"} failed. No money moved.` };
   if (f.base.kind === "ok" && !msg && f.base.message === null && f.iris.status === "none") return { ...t, state: "failed", reason: "This transaction is not a payment to Portico." };
   if (msg && !isPortico(msg)) return { ...t, state: "failed", reason: "This transaction is not a payment to Portico." };
   if (f.iris.status === "complete") return { ...t, state: "landing" };
@@ -124,11 +129,28 @@ const hexTo32 = (h: string): Uint8Array => {
  * Gather facts and derive. If any source cannot be reached the result is `unknown`,
  * keeping the last good data from `prev`. A network error is never `failed`.
  */
-export async function track(hash: string, prev?: Track): Promise<Track> {
+export async function track(hash: string, prev?: Track, from?: string | null): Promise<Track> {
   if (!/^0x[0-9a-fA-F]{64}$/.test(hash)) return { ...emptyTrack(hash), state: "failed", reason: "That is not a transaction hash." };
   const h = hash.toLowerCase();
   try {
-    const [base, iris] = await Promise.all([readBaseReceipt(h as Hex), fetchIris(h)]);
+    // The chain: from the link, from the last look, or by asking every chain.
+    let source = sourceByKey(prev?.source) ?? sourceByKey(from) ?? (await findSource(h as Hex));
+    let base: BaseReceipt = { kind: "missing" };
+    let iris: IrisResult = { status: "none" };
+    if (source) [base, iris] = await Promise.all([readBaseReceipt(h as Hex, source), fetchIris(h, undefined, source.domain)]);
+    // The hint is only a first guess: if that chain knows nothing of the hash, ask every chain.
+    if (source && base.kind === "missing" && iris.status === "none") {
+      const found = await findSource(h as Hex);
+      if (found && found.key !== source.key) {
+        source = found;
+        [base, iris] = await Promise.all([readBaseReceipt(h as Hex, found), fetchIris(h, undefined, found.domain)]);
+      } else if (!found) source = undefined;
+    }
+    if (!source) {
+      const any = await fetchIrisAny(h, SOURCES.map((s) => s.domain));
+      iris = any;
+      source = any.domain === undefined || any.status === "none" ? undefined : sourceByDomain(any.domain);
+    }
     let payment: Payment | null | undefined;
     const id = iris.status === "complete" ? iris.nonce : null;
     if (id && portico()) payment = await readPayment(id);
@@ -137,7 +159,7 @@ export async function track(hash: string, prev?: Track): Promise<Track> {
     const settled = payment?.status === "Waiting" ? known?.landed : known?.delivered || known?.refunded;
     const txs = !payment || !id ? null : settled ? known : await paymentTxs(id).catch(() => known ?? null);
     const refund = payment && payment.status === "Refunded" && id ? await refundLeg(id, payment, prev?.refundTx ?? txs?.refunded) : undefined;
-    return { ...derive({ hash: h, now: Math.floor(Date.now() / 1000), base, iris, payment, refund }), txs: txs ?? null };
+    return { ...derive({ hash: h, now: Math.floor(Date.now() / 1000), source, base, iris, payment, refund }), txs: txs ?? null };
   } catch {
     const last = prev ?? emptyTrack(h);
     return { ...last, state: "unknown", reason: "Could not reach the network just now. Showing the last known details." };

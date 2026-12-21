@@ -4,11 +4,13 @@ export type Proof = {
   title: string;
   /** What this transaction shows, in one plain sentence. */
   shows: string;
-  baseTx?: string; // 0x... transaction hash on Base Sepolia
+  /** The chain the payment came from. Base when left out. */
+  chain?: "eth" | "arb" | "op";
+  baseTx?: string; // 0x... the payment on the sender's chain
   stellarTx?: string; // landing transaction on Stellar testnet
   claimTx?: string; // claim transaction on Stellar testnet
   refundTx?: string; // refund transaction on Stellar testnet
-  mintTx?: string; // 0x... the refund minted on Base Sepolia
+  mintTx?: string; // 0x... the refund minted on the sender's chain
   /** Figures as recorded, USDC. */
   sent?: string;
   setup?: string;
@@ -61,6 +63,41 @@ export const PROOFS: Proof[] = [
     setup: "0",
     received: "0.99987",
     facts: ["Circle kept 0.00013 USDC for the fast transfer"],
+  },
+  {
+    title: "From Ethereum",
+    shows: "A payment from Ethereum Sepolia to a Stellar address that had never been used, landed and claimed with one signature. Test money only.",
+    chain: "eth",
+    baseTx: "0x687b9735a73cab9904dc2747153eb93a4c4e01c4745ebf07fe9cca7357316186",
+    stellarTx: "708cbce256dc1dbaf613d0c776882d37844508825262e835a4fff0238c70c96d",
+    claimTx: "08fda2ebe00c47d7cf4630f4e6d66c8e691bfa5221f62ca82b9bc377e0d78d9a",
+    sent: "2",
+    setup: "0.2561649",
+    received: "1.7436351",
+    facts: ["Gas was paid in ETH, as a wallet like MetaMask does"],
+  },
+  {
+    title: "From Optimism",
+    shows: "A payment from OP Sepolia to a Stellar address that had never been used. Landed and claimed 25 seconds after it was sent. Test money only.",
+    chain: "op",
+    baseTx: "0x872afb8b09f14c855cd8c98c6a48c48197f975fca28a08d9b998cb5fa806ee70",
+    stellarTx: "0f2d1fb0a709fff0a46f413967a89b361be152510f3e1a45f458361ac5a0665f",
+    claimTx: "609ba136328a40d44d3d6802862253241f4afbfaba7f9d24dabed026636c28ba",
+    sent: "2",
+    setup: "0.2559321",
+    received: "1.7438079",
+  },
+  {
+    title: "From Arbitrum, never claimed, sent home",
+    shows: "A payment from Arbitrum Sepolia with a 10 minute window. Nobody claimed it, so it went back and was minted to the sender on Arbitrum. Test money only.",
+    chain: "arb",
+    baseTx: "0xb75f31d248a7d04660953ddccf69cf702d346187b542af163eb9eb2601caf937",
+    stellarTx: "586cc588e6d0c646766889a8bf56e8398d39a7dbb684e00e81903240b7f20286",
+    refundTx: "59c0d4b5717c213115a8d0bf1dd42e06eda831e1b505bd9f9e3bf5eb155cc234",
+    mintTx: "0x319986f437bb1a4be9fdf167a4199ebb3ca5cf89c9c9c5c0ad6da0313c88bca8",
+    sent: "2",
+    setup: "0.2562136",
+    returned: "1.743526",
   },
 ];
 

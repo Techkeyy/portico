@@ -1,10 +1,10 @@
-// POST {id, refundTx?}: refund an expired payment on Stellar, then finish the Base side with the relayer.
+// POST {id, refundTx?}: refund an expired payment on Stellar, then finish on the sender's chain with the relayer.
 // The refund transaction is found from the contract event; refundTx is only a fallback for old refunds.
 import { Keypair } from "@stellar/stellar-sdk";
 import { encodeFunctionData, parseAbi, type Hex } from "viem";
-import { BASE_MESSAGE_TRANSMITTER, DOMAIN_STELLAR, MIN_RELAY, portico } from "../src/lib/config.js";
+import { DOMAIN_STELLAR, MIN_RELAY, portico, sourceByDomain } from "../src/lib/config.js";
 import { explainError } from "../src/lib/errors.js";
-import { sendGasless } from "../src/lib/gasless.js";
+import { sendCalls } from "../src/lib/gasless.js";
 import { fetchIris } from "../src/lib/iris.js";
 import { checkRefundMessage, baseMinted } from "../src/lib/refunds.js";
 import { fmtStellar } from "../src/lib/amounts.js";
@@ -43,7 +43,7 @@ export async function POST(req: Request): Promise<Response> {
   }
 }
 
-/** Refund a payment that can go back, or finish the Base side of one that already left Stellar. Used by the daily sweep too. */
+/** Refund a payment that can go back, or finish the sender's side of one that already left Stellar. Used by the daily sweep too. */
 export async function sendBack(id: string, p: Payment, givenTx: string | null = null): Promise<Response> {
   if (p.status === "Waiting") {
     const done = await refund(id, keypairSigner(Keypair.fromSecret(env("RELAYER_STELLAR_SECRET"))));
@@ -53,11 +53,11 @@ export async function sendBack(id: string, p: Payment, givenTx: string | null = 
   if (p.origin.kind === "stellar") return json({ status: "refunded" });
   // Already refunded on Stellar: find the transaction ourselves, or use the one the caller pasted.
   const stellarTx = (await findRefundTx(id).catch(() => null)) ?? givenTx;
-  if (!stellarTx) return json({ status: "refunded", note: "The refund transaction is too old to look up. Pass refundTx to finish the Base side." }, 202);
+  if (!stellarTx) return json({ status: "refunded", note: "The refund transaction is too old to look up. Pass refundTx to finish on the sender's chain." }, 202);
   return finish(p, id, stellarTx);
 }
 
-/** Wait briefly for Circle, check the message is Portico's refund of this payment, then mint on Base. */
+/** Wait briefly for Circle, check the message is Portico's refund of this payment, then mint on the sender's chain. */
 async function finish(p: Payment, id: string, stellarTx: string): Promise<Response> {
   let iris = await fetchIris(stellarTx, undefined, DOMAIN_STELLAR);
   for (let i = 0; i < 8 && iris.status !== "complete"; i++) {
@@ -67,12 +67,14 @@ async function finish(p: Payment, id: string, stellarTx: string): Promise<Respon
   if (iris.status !== "complete") return json({ status: "attesting", stellarTx }, 202);
   const why = checkRefundMessage(iris.message, p);
   if (why) return bad(why, 422); // a foreign or altered message never gets our gas
-  if (await baseMinted(iris.nonce)) return json({ status: "refunded", stellarTx, already: true });
+  const home = p.origin.kind === "cctp" ? sourceByDomain(p.origin.domain) : undefined;
+  if (!home) return bad("This payment came from a chain Portico does not relay to.", 422); // checkRefundMessage already refuses this
+  if (await baseMinted(iris.nonce, home.domain)) return json({ status: "refunded", stellarTx, already: true });
   try {
     const data = encodeFunctionData({ abi: receiveAbi, functionName: "receiveMessage", args: [iris.message as Hex, iris.attestation as Hex] });
-    const baseTx = await sendGasless(env("RELAYER_BASE_KEY") as Hex, [{ to: BASE_MESSAGE_TRANSMITTER, data }]);
-    return json({ status: "refunded", stellarTx, baseTx });
+    const baseTx = await sendCalls(env("RELAYER_BASE_KEY") as Hex, [{ to: home.transmitter, data }], home);
+    return json({ status: "refunded", stellarTx, baseTx, chain: home.key });
   } catch (e) {
-    return json({ status: "refunding", stellarTx, note: "Stellar side refunded. Base side not confirmed: " + explainError(e) }, 202);
+    return json({ status: "refunding", stellarTx, note: `Stellar side refunded. ${home.name} side not confirmed: ` + explainError(e) }, 202);
   }
 }

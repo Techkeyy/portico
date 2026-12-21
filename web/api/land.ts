@@ -1,9 +1,9 @@
 // POST {burn}: fetch the attested message from Iris, check it names Portico, then submit `land`.
 import { Keypair } from "@stellar/stellar-sdk";
-import { MIN_RELAY, PORTICO, portico } from "../src/lib/config.js";
+import { MIN_RELAY, PORTICO, SOURCES, portico, sourceByKey } from "../src/lib/config.js";
 import { baseToStellar, fmtStellar } from "../src/lib/amounts.js";
 import { addressToRaw } from "../src/lib/hook.js";
-import { fetchIris } from "../src/lib/iris.js";
+import { fetchIris, fetchIrisAny } from "../src/lib/iris.js";
 import { eq, parseBurnMessage } from "../src/lib/message.js";
 import { keypairSigner, land, readPayment } from "../src/lib/stellar.js";
 import { explainError } from "../src/lib/errors.js";
@@ -35,10 +35,13 @@ export function tooSmall(messageHex: string): boolean {
 
 export async function POST(req: Request): Promise<Response> {
   const body = await readJson(req);
-  if (!body || !isTxHash(body.burn)) return bad("Send {\"burn\": \"0x...\"} with the Base transaction hash.");
+  if (!body || !isTxHash(body.burn)) return bad("Send {\"burn\": \"0x...\"} with the payment's transaction hash, and optionally {\"from\": \"base\"} for its chain.");
   if (!portico()) return bad("Portico is not deployed for this build yet.", 503);
   try {
-    const iris = await fetchIris(body.burn);
+    // Circle's message names the source chain itself, so a wrong "from" only costs a lookup on every chain.
+    const from = sourceByKey(typeof body.from === "string" ? body.from : null);
+    const hinted = from ? await fetchIris(body.burn, undefined, from.domain).catch(() => null) : null;
+    const iris = hinted && hinted.status !== "none" ? hinted : await fetchIrisAny(body.burn, SOURCES.map((s) => s.domain));
     if (iris.status === "none") return bad("Circle has not seen this transaction yet.", 404);
     if (iris.status !== "complete") return json({ status: "pending" }, 202);
     const why = checkMessage(iris.message, PORTICO);

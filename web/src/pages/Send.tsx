@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Hex } from "viem";
 import { connectEvm, discoverWallets, evmBalances, planBurn, sendBurn, type EvmWallet } from "../lib/base";
 import { fmtBase, fmtStellar, formatUnits, parseUnits } from "../lib/amounts";
-import { BASE_NAME, IS_MAINNET, MAX_SEND6, MIN_RELAY, NETWORK, portico } from "../lib/config";
+import { BASE, IS_MAINNET, MAX_SEND6, MIN_RELAY, NETWORK, SOURCES, SOURCE_WORDS, portico, sourceByKey, type Source } from "../lib/config";
 import { explainError } from "../lib/errors";
 import { forgetPractice, practiceAddress } from "../lib/practice";
 import { addressStatus, readQuote, type AddressStatus } from "../lib/stellar";
@@ -13,6 +13,8 @@ import { Machine, type MachineProps } from "../ui/Machine";
 import { Action, CopyButton, Legend, money, shortAddr } from "../ui/bits";
 
 type Door = "practice" | "wallet";
+
+const chainList = SOURCE_WORDS;
 type Status = AddressStatus | "checking" | "error" | "empty";
 
 const STATUS_WORDS: Record<Status, { text: string; tone: "ok" | "info" | "bad" | "wait" }> = {
@@ -98,7 +100,7 @@ export function Send() {
               <b>Try it with test money</b><span>No wallet needed</span>
             </button>
             <button role="tab" type="button" id="d-wallet" aria-selected={door === "wallet"} aria-controls="d-panel" tabIndex={door === "wallet" ? 0 : -1} onClick={() => setDoor("wallet")}>
-              <b>Use my wallet</b><span>USDC on {BASE_NAME}</span>
+              <b>Use my wallet</b><span>USDC on {chainList}</span>
             </button>
           </div>}
           <div id="d-panel" role={IS_MAINNET ? undefined : "tabpanel"} aria-labelledby={IS_MAINNET ? undefined : `d-${door}`}>
@@ -191,7 +193,15 @@ function WalletDoor() {
   const [wallets, setWallets] = useState<EvmWallet[] | null>(null);
   const [w, setW] = useState<EvmWallet | null>(null);
   const [acct, setAcct] = useState<Hex | null>(null);
+  const [src, setSrc] = useState<Source>(BASE);
   const [bal, setBal] = useState<{ usdc: bigint; eth: bigint } | null>(null);
+  // Balances are for the chain picked last. An answer for an earlier pick is dropped.
+  const balFor = useRef<string>("");
+  const loadBal = useCallback(async (a: Hex, s: Source) => {
+    balFor.current = s.key;
+    const b = await evmBalances(a, s).catch(() => null);
+    if (balFor.current === s.key) setBal(b);
+  }, []);
   const [step, setStep] = useState(1);
   const [to, setTo] = useState("");
   const [amt, setAmt] = useState("5");
@@ -216,14 +226,23 @@ function WalletDoor() {
   const connect = useCallback(async (x: EvmWallet) => {
     try {
       setMsg("");
-      const a = await connectEvm(x);
+      const a = await connectEvm(x, src);
       setW(x);
       setAcct(a);
-      setBal(await evmBalances(a));
+      await loadBal(a, src);
     } catch (e) {
       setMsg(explainError(e));
     }
-  }, []);
+  }, [src, loadBal]);
+
+  // A new chain: show what this wallet holds there. The wallet itself switches when paying.
+  const pick = async (s: Source) => {
+    setSrc(s);
+    setBal(null);
+    setMsg("");
+    balFor.current = s.key;
+    if (acct) await loadBal(acct, s);
+  };
 
   const goes = status === "missing" || status === "no_usdc" || status === "ready" || status === "contract";
   const whyWho = !target ? "Paste the recipient's Stellar address first." : status === "checking" ? "Checking the address." : !goes ? STATUS_WORDS[status].text : null;
@@ -239,12 +258,12 @@ function WalletDoor() {
     : tooSmall ? `This is too small to cover its own setup. Send more than ${money(est?.min ?? 0n, "up")} USDC.`
     : quoting ? "Working out the setup cost."
     : needsSetup && est && maxOk < est.charge ? `The setup takes ${money(est.charge, "up")} USDC, which is more than your limit. Raise the limit.`
-    : refundTo && !/^0x[0-9a-fA-F]{40}$/.test(refundTo.trim()) ? "The refund address must be a Base address starting with 0x."
+    : refundTo && !/^0x[0-9a-fA-F]{40}$/.test(refundTo.trim()) ? "The refund address must be a wallet address starting with 0x."
     : null;
   const whyPay =
     !portico() ? `Portico's contract is not live on ${NETWORK} yet, so payments are switched off in this build.`
-    : !acct ? "Connect your Base wallet first."
-    : bal && amount6 !== null && bal.usdc < amount6 ? `You have ${fmtBase(bal.usdc)} USDC on Base, which is less than this payment.`
+    : !acct ? "Connect your wallet first."
+    : bal && amount6 !== null && bal.usdc < amount6 ? `You have ${fmtBase(bal.usdc)} USDC on ${src.name}, which is less than this payment.`
     : busy ? "Waiting for your wallet."
     : null;
 
@@ -253,9 +272,9 @@ function WalletDoor() {
     setBusy(true);
     try {
       setMsg("Preparing the payment...");
-      const plan = await planBurn({ to: target, amount6, maxCharge7: needsSetup ? maxOk : 0n, window: win, refundEvm: refundTo.trim() || null });
+      const plan = await planBurn({ to: target, amount6, maxCharge7: needsSetup ? maxOk : 0n, window: win, refundEvm: refundTo.trim() || null }, src);
       setMsg("Confirm in your wallet.");
-      navigate(`/pay/${await sendBurn(w, acct, plan)}`);
+      navigate(`/pay/${await sendBurn(w, acct, plan, src)}?from=${src.key}`);
     } catch (e) {
       setMsg(explainError(e));
       setBusy(false);
@@ -310,11 +329,19 @@ function WalletDoor() {
         {step === 3 ? (
           <section className="step open" aria-labelledby="w3">
             <h2 id="w3"><span className="sn">3</span>Pay</h2>
+            {SOURCES.length > 1 && (
+              <>
+                <label htmlFor="from" className="fl">Pay from</label>
+                <select id="from" className="field" value={src.key} onChange={(e) => void pick(sourceByKey(e.target.value) ?? BASE)} disabled={busy}>
+                  {SOURCES.map((s) => <option key={s.key} value={s.key}>USDC on {s.name}</option>)}
+                </select>
+              </>
+            )}
             {!acct ? (
               <>
-                <p>Connect the wallet that holds your USDC on {BASE_NAME}. It is used to pay and nothing else.</p>
+                <p>Connect the wallet that holds your USDC on {src.name}. It is used to pay and nothing else.</p>
                 {wallets === null && <p className="muted">Looking for wallets in this browser...</p>}
-                {wallets && wallets.length === 0 && <p className="status bad">No Base wallet was found in this browser. Install one, such as MetaMask or Rabby, then reload this page.</p>}
+                {wallets && wallets.length === 0 && <p className="status bad">No wallet was found in this browser. Install one, such as MetaMask or Rabby, then reload this page.</p>}
                 <div className="wlist">
                   {wallets?.map((x) => (
                     <button key={x.uuid} type="button" className="btn ghost" onClick={() => connect(x)}>
@@ -326,7 +353,7 @@ function WalletDoor() {
             ) : (
               <p className="status ok">Connected: <code>{shortAddr(acct)}</code>{bal && <> &middot; {fmtBase(bal.usdc)} USDC &middot; {formatUnits(bal.eth, 18, 3).slice(0, 7)} ETH</>}</p>
             )}
-            {bal && bal.eth === 0n && <p className="hint">This wallet has no ETH on {BASE_NAME}. Some wallets, such as MetaMask, may cover the fee. Others will ask you to add a little ETH.</p>}
+            {bal && bal.eth === 0n && <p className="hint">This wallet has no ETH on {src.name}. Some wallets, such as MetaMask, may cover the fee. Others will ask you to add a little ETH.</p>}
             <Action onClick={pay} why={whyPay}>{`Pay ${amt || "0"} USDC`}</Action>
             <p className="live" role="status" aria-live="polite">{msg}</p>
           </section>

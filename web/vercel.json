@@ -2,7 +2,7 @@
   "crons": [{ "path": "/api/sweep", "schedule": "0 6 * * *" }],
   "functions": {
     "api/land.ts": { "maxDuration": 60 },
-    "api/refund.ts": { "maxDuration": 60 },
+    "api/refund.ts": { "maxDuration": 300 },
     "api/practice.ts": { "maxDuration": 60 },
     "api/sweep.ts": { "maxDuration": 300 }
   },

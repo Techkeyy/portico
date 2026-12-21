@@ -40,7 +40,7 @@ function networkText(): Plugin {
       const env = { ...loadEnv(mode, c.root ?? process.cwd(), ""), ...process.env };
       net = checkSettings(env.VITE_NETWORK, env.VITE_PORTICO);
     },
-    transformIndexHtml: { order: "pre", handler: (html) => (net === "mainnet" ? html.replaceAll(" Testnet.", "") : html) },
+    transformIndexHtml: { order: "pre", handler: (html) => (net === "mainnet" ? html.replaceAll(" Testnet.", "").replaceAll("Base, Ethereum, Arbitrum or Optimism", "Base") : html) },
   };
 }
 

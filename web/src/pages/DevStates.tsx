@@ -10,6 +10,7 @@ const G = "GBX7K3QDZ5W2NVMQ4TFRLHPOEUA6YJCSIG3XDB5ZMNKWVTRHQAYFLPE2";
 const base = (state: TrackStateName, over: Partial<Track> = {}): Track => ({
   state,
   hash: H(1),
+  source: "base",
   id: H(2),
   recipient: G,
   sent: 50_000_000n,
@@ -39,7 +40,7 @@ const FIXTURES: [string, Track][] = [
   ["refunding", base("refunding", { deadline: NOW - 7200, refundTx: H(3) })],
   ["refunded", base("refunded", { deadline: NOW - 7200, refundTx: H(3), receives: 46_100_000n })],
   ["bad hook data", base("refundable", { recipient: null, badHook: true, charge: 0n, receives: 50_000_000n, deadline: null })],
-  ["failed", base("failed", { ...none, reason: "The payment transaction on Base failed. No money moved." })],
+  ["failed", base("failed", { ...none, reason: "The payment transaction on Base Sepolia failed. No money moved." })],
   ["unknown", base("unknown", { reason: "Could not reach the network just now. Showing the last known details." })],
 ];
 

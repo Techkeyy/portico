@@ -1,7 +1,7 @@
 // The refund leg: check a Circle message really is Portico's refund, and ask Base whether it was minted.
 import { parseAbi, type Hex } from "viem";
 import { stellarToBase } from "./amounts.js";
-import { BASE_MESSAGE_TRANSMITTER, DOMAIN_STELLAR, PORTICO } from "./config.js";
+import { DOMAIN_STELLAR, PORTICO, sourceByDomain } from "./config.js";
 import { publicClient } from "./base.js";
 import { addressToRaw, hexToBytes } from "./hook.js";
 import { fetchIris } from "./iris.js";
@@ -16,7 +16,8 @@ const transmitterAbi = parseAbi(["function usedNonces(bytes32) view returns (uin
  * the money goes to the payment's refund address, and the amount matches (CCTP has 6 decimals).
  */
 export function checkRefundMessage(messageHex: string, p: Payment, porticoId: string = PORTICO): string | null {
-  if (p.origin.kind !== "cctp") return "This payment did not come from Base, so there is nothing to mint there.";
+  if (p.origin.kind !== "cctp") return "This payment came from Stellar, so there is nothing to mint on another chain.";
+  if (!sourceByDomain(p.origin.domain)) return "This payment came from a chain Portico does not relay to.";
   let m;
   try {
     m = parseBurnMessage(messageHex);
@@ -31,9 +32,11 @@ export function checkRefundMessage(messageHex: string, p: Payment, porticoId: st
   return null;
 }
 
-/** Has Base's transmitter already used this nonce, i.e. was the refund minted? */
-export async function baseMinted(nonce: string): Promise<boolean> {
-  const used = await publicClient().readContract({ address: BASE_MESSAGE_TRANSMITTER, abi: transmitterAbi, functionName: "usedNonces", args: [nonce as Hex] });
+/** Has the sender chain's transmitter already used this nonce, i.e. was the refund minted? */
+export async function baseMinted(nonce: string, domain: number): Promise<boolean> {
+  const s = sourceByDomain(domain);
+  if (!s) throw new Error(`Portico does not relay to domain ${domain}.`);
+  const used = await publicClient(s).readContract({ address: s.transmitter, abi: transmitterAbi, functionName: "usedNonces", args: [nonce as Hex] });
   return used !== 0n;
 }
 
@@ -51,7 +54,7 @@ export async function refundLeg(id: string, p: Payment, fallbackTx?: string | nu
     const iris = await fetchIris(stellarTx, undefined, DOMAIN_STELLAR);
     if (iris.status !== "complete") return { stellarTx, minted: "no" };
     if (checkRefundMessage(iris.message, p)) return { stellarTx, minted: "unknown" };
-    const minted = await baseMinted(iris.nonce);
+    const minted = await baseMinted(iris.nonce, p.origin.domain);
     return { stellarTx, minted: minted ? "yes" : "no", message: iris.message, attestation: iris.attestation };
   } catch {
     return { stellarTx: fallbackTx ?? null, minted: "unknown" };

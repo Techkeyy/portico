@@ -1,21 +1,15 @@
-// Base side: wallet discovery (EIP-6963), approve + depositForBurnWithHook, receipts.
+// The sending side (Base, Ethereum, Arbitrum, Optimism): wallet discovery (EIP-6963), approve + depositForBurnWithHook, receipts.
 import { createPublicClient, decodeEventLog, fallback, encodeFunctionData, http, parseAbi, toHex, type Hex } from "viem";
-import { base, baseSepolia } from "viem/chains";
+import { arbitrumSepolia, base, baseSepolia, optimismSepolia, sepolia, type Chain } from "viem/chains";
 import {
-  BASE_CHAIN_ID,
-  BASE_NAME,
-  BASE_MESSAGE_TRANSMITTER,
-  BASE_RPC,
-  BASE_RPC_LOGS,
-  BASE_TOKEN_MESSENGER,
-  BASE_USDC,
+  BASE,
   DOMAIN_STELLAR,
-  EXPLORER_BASE,
-  IS_MAINNET,
   FAST_THRESHOLD,
+  SOURCES,
   PORTICO,
   STANDARD_THRESHOLD,
   portico,
+  type Source,
 } from "./config.js";
 import { fastFeeBps, maxFeeFor } from "./iris.js";
 import { buildHook, bytesToHex } from "./hook.js";
@@ -28,11 +22,19 @@ export const abi = parseAbi([
   "event MessageSent(bytes message)",
 ]);
 
-export const CHAIN = IS_MAINNET ? base : baseSepolia;
+const CHAINS: Chain[] = [base, baseSepolia, sepolia, arbitrumSepolia, optimismSepolia];
+/** The viem chain of a source. */
+export const chainOf = (s: Source): Chain => {
+  const c = CHAINS.find((x) => x.id === s.chainId);
+  if (!c) throw new Error(`No chain definition for ${s.name}.`);
+  return c;
+};
+/** Base, for the practice wallet. */
+export const CHAIN = chainOf(BASE);
 
-export const publicClient = () => createPublicClient({ chain: CHAIN, transport: fallback([http(BASE_RPC), http(BASE_RPC_LOGS)]) });
+export const publicClient = (s: Source = BASE) => createPublicClient({ chain: chainOf(s), transport: fallback([http(s.rpc), http(s.rpcLogs)]) });
 /** For log scans over thousands of blocks. */
-export const logsClient = () => createPublicClient({ chain: CHAIN, transport: http(BASE_RPC_LOGS) });
+export const logsClient = (s: Source = BASE) => createPublicClient({ chain: chainOf(s), transport: http(s.rpcLogs) });
 
 // ---------- wallets ----------
 
@@ -56,38 +58,38 @@ export function discoverWallets(ms = 300): Promise<EvmWallet[]> {
   });
 }
 
-export async function connectEvm(w: EvmWallet): Promise<Hex> {
+export async function connectEvm(w: EvmWallet, s: Source = BASE): Promise<Hex> {
   const accounts = (await w.provider.request({ method: "eth_requestAccounts" })) as string[];
   if (!accounts[0]) throw new Error("The wallet did not share an account.");
-  await switchToBase(w.provider);
+  await switchTo(w.provider, s);
   return accounts[0] as Hex;
 }
 
-export async function switchToBase(p: Eip1193): Promise<void> {
-  const chainId = toHex(BASE_CHAIN_ID);
+export async function switchTo(p: Eip1193, s: Source = BASE): Promise<void> {
+  const chainId = toHex(s.chainId);
   try {
     await p.request({ method: "wallet_switchEthereumChain", params: [{ chainId }] });
   } catch (e) {
     if ((e as { code?: number }).code !== 4902) throw e;
     await p.request({
       method: "wallet_addEthereumChain",
-      params: [{ chainId, chainName: BASE_NAME, nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }, rpcUrls: [BASE_RPC], blockExplorerUrls: [EXPLORER_BASE] }],
+      params: [{ chainId, chainName: s.name, nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }, rpcUrls: [s.rpc], blockExplorerUrls: [s.explorer] }],
     });
   }
 }
 
-export async function evmBalances(address: Hex): Promise<{ usdc: bigint; eth: bigint }> {
-  const c = publicClient();
-  const [usdc, eth] = await Promise.all([c.readContract({ address: BASE_USDC, abi, functionName: "balanceOf", args: [address] }), c.getBalance({ address })]);
+export async function evmBalances(address: Hex, s: Source = BASE): Promise<{ usdc: bigint; eth: bigint }> {
+  const c = publicClient(s);
+  const [usdc, eth] = await Promise.all([c.readContract({ address: s.usdc, abi, functionName: "balanceOf", args: [address] }), c.getBalance({ address })]);
   return { usdc, eth };
 }
 
-/** EIP-5792: true when the wallet can run a batch atomically on Base. */
-export async function supportsAtomicBatch(p: Eip1193, account: Hex): Promise<boolean> {
+/** EIP-5792: true when the wallet can run a batch atomically on this chain. */
+export async function supportsAtomicBatch(p: Eip1193, account: Hex, s: Source = BASE): Promise<boolean> {
   try {
-    const caps = (await p.request({ method: "wallet_getCapabilities", params: [account, [toHex(BASE_CHAIN_ID)]] })) as Record<string, { atomic?: { status?: string } }>;
-    const s = caps?.[toHex(BASE_CHAIN_ID)]?.atomic?.status;
-    return s === "supported" || s === "ready";
+    const caps = (await p.request({ method: "wallet_getCapabilities", params: [account, [toHex(s.chainId)]] })) as Record<string, { atomic?: { status?: string } }>;
+    const st = caps?.[toHex(s.chainId)]?.atomic?.status;
+    return st === "supported" || st === "ready";
   } catch {
     return false;
   }
@@ -98,14 +100,14 @@ export async function supportsAtomicBatch(p: Eip1193, account: Hex): Promise<boo
 export type BurnPlan = { amount6: bigint; maxFee: bigint; threshold: number; mintRecipient: Hex; hook: Hex };
 
 /** Everything needed for depositForBurnWithHook, from user inputs. `maxCharge` has 7 decimals. */
-export async function planBurn(a: { to: string; amount6: bigint; maxCharge7: bigint; window?: number; refundEvm?: string | null }): Promise<BurnPlan> {
+export async function planBurn(a: { to: string; amount6: bigint; maxCharge7: bigint; window?: number; refundEvm?: string | null }, s: Source = BASE): Promise<BurnPlan> {
   if (!portico()) throw new Error("The Portico address is not set for this build.");
   if (a.amount6 <= 0n) throw new Error("Enter an amount above zero.");
   const me = bytesToHex(addressToRaw(PORTICO).raw) as Hex;
   let threshold: number = STANDARD_THRESHOLD;
   let maxFee = 0n;
   try {
-    const bps = await fastFeeBps();
+    const bps = await fastFeeBps(undefined, s.domain);
     if (bps !== null) {
       threshold = FAST_THRESHOLD;
       maxFee = maxFeeFor(a.amount6, bps);
@@ -117,22 +119,23 @@ export async function planBurn(a: { to: string; amount6: bigint; maxCharge7: big
   return { amount6: a.amount6, maxFee, threshold, mintRecipient: me, hook };
 }
 
-export const approveData = (amount: bigint) => encodeFunctionData({ abi, functionName: "approve", args: [BASE_TOKEN_MESSENGER, amount] });
-export const burnData = (p: BurnPlan) =>
+export const approveData = (amount: bigint, s: Source = BASE) => encodeFunctionData({ abi, functionName: "approve", args: [s.tokenMessenger, amount] });
+export const burnData = (p: BurnPlan, s: Source = BASE) =>
   encodeFunctionData({
     abi,
     functionName: "depositForBurnWithHook",
-    args: [p.amount6, DOMAIN_STELLAR, p.mintRecipient, BASE_USDC, p.mintRecipient, p.maxFee, p.threshold, p.hook],
+    args: [p.amount6, DOMAIN_STELLAR, p.mintRecipient, s.usdc, p.mintRecipient, p.maxFee, p.threshold, p.hook],
   });
 
 /** Send approve then burn. One confirmation if the wallet batches atomically, two otherwise. Returns the burn tx hash. */
-export async function sendBurn(w: EvmWallet, from: Hex, plan: BurnPlan): Promise<Hex> {
+export async function sendBurn(w: EvmWallet, from: Hex, plan: BurnPlan, s: Source = BASE): Promise<Hex> {
   const p = w.provider;
-  const c = publicClient();
-  if (await supportsAtomicBatch(p, from)) {
+  const c = publicClient(s);
+  await switchTo(p, s); // the wallet may have moved to another chain since connecting
+  if (await supportsAtomicBatch(p, from, s)) {
     const res = (await p.request({
       method: "wallet_sendCalls",
-      params: [{ version: "2.0.0", from, chainId: toHex(BASE_CHAIN_ID), atomicRequired: true, calls: [{ to: BASE_USDC, data: approveData(plan.amount6) }, { to: BASE_TOKEN_MESSENGER, data: burnData(plan) }] }],
+      params: [{ version: "2.0.0", from, chainId: toHex(s.chainId), atomicRequired: true, calls: [{ to: s.usdc, data: approveData(plan.amount6, s) }, { to: s.tokenMessenger, data: burnData(plan, s) }] }],
     })) as string | { id: string };
     const id = typeof res === "string" ? res : res.id;
     for (let i = 0; i < 60; i++) {
@@ -146,9 +149,9 @@ export async function sendBurn(w: EvmWallet, from: Hex, plan: BurnPlan): Promise
     }
     throw new Error("Your wallet has the payment but has not confirmed it. Check its activity before you pay again.");
   }
-  const ap = (await p.request({ method: "eth_sendTransaction", params: [{ from, to: BASE_USDC, data: approveData(plan.amount6) }] })) as Hex;
+  const ap = (await p.request({ method: "eth_sendTransaction", params: [{ from, to: s.usdc, data: approveData(plan.amount6, s) }] })) as Hex;
   await c.waitForTransactionReceipt({ hash: ap });
-  const burn = (await p.request({ method: "eth_sendTransaction", params: [{ from, to: BASE_TOKEN_MESSENGER, data: burnData(plan) }] })) as Hex;
+  const burn = (await p.request({ method: "eth_sendTransaction", params: [{ from, to: s.tokenMessenger, data: burnData(plan, s) }] })) as Hex;
   return burn;
 }
 
@@ -157,9 +160,9 @@ export async function sendBurn(w: EvmWallet, from: Hex, plan: BurnPlan): Promise
 export type BaseReceipt = { kind: "missing" } | { kind: "reverted" } | { kind: "ok"; message: string | null; blockTime: number };
 
 /** Find the CCTP message the burn emitted. Works for plain transactions and for smart account user operations. */
-export function messageFromLogs(logs: readonly { address: string; data: Hex; topics: readonly Hex[] }[]): string | null {
+export function messageFromLogs(logs: readonly { address: string; data: Hex; topics: readonly Hex[] }[], s: Source = BASE): string | null {
   for (const l of logs) {
-    if (l.address.toLowerCase() !== BASE_MESSAGE_TRANSMITTER.toLowerCase()) continue;
+    if (l.address.toLowerCase() !== s.transmitter.toLowerCase()) continue;
     try {
       const ev = decodeEventLog({ abi, data: l.data, topics: l.topics as [Hex, ...Hex[]] });
       if (ev.eventName === "MessageSent") return ev.args.message;
@@ -170,8 +173,8 @@ export function messageFromLogs(logs: readonly { address: string; data: Hex; top
   return null;
 }
 
-export async function readBaseReceipt(hash: Hex): Promise<BaseReceipt> {
-  const c = publicClient();
+export async function readBaseReceipt(hash: Hex, s: Source = BASE): Promise<BaseReceipt> {
+  const c = publicClient(s);
   let r;
   try {
     r = await c.getTransactionReceipt({ hash });
@@ -181,8 +184,17 @@ export async function readBaseReceipt(hash: Hex): Promise<BaseReceipt> {
   }
   if (r.status !== "success") return { kind: "reverted" };
   const block = await c.getBlock({ blockNumber: r.blockNumber });
-  return { kind: "ok", message: messageFromLogs(r.logs as never), blockTime: Number(block.timestamp) };
+  return { kind: "ok", message: messageFromLogs(r.logs as never, s), blockTime: Number(block.timestamp) };
 }
 
-export const baseTx = (hash: string) => `${EXPLORER_BASE}/tx/${hash}`;
+export const baseTx = (hash: string, s: Source = BASE) => `${s.explorer}/tx/${hash}`;
+
+/**
+ * Which source chain holds this transaction. Asks every chain at once; a chain that cannot be reached counts as no.
+ * Returns undefined while no chain knows it yet (still in a wallet or mempool).
+ */
+export async function findSource(hash: Hex): Promise<Source | undefined> {
+  const found = await Promise.all(SOURCES.map((s) => publicClient(s).getTransactionReceipt({ hash }).then(() => s, () => undefined)));
+  return found.find((s) => s !== undefined);
+}
 

@@ -72,7 +72,7 @@ describe("refund message check (the relayer's gas is not for sale)", () => {
   });
   it("refuses garbage and non-Base payments", () => {
     expect(checkRefundMessage("0x1234", p, PORTICO)).toMatch(/not a Circle burn/);
-    expect(checkRefundMessage(good(), { ...p, origin: { kind: "stellar", from: "G" } }, PORTICO)).toMatch(/did not come from Base/);
+    expect(checkRefundMessage(good(), { ...p, origin: { kind: "stellar", from: "G" } }, PORTICO)).toMatch(/came from Stellar/);
   });
 });
 
@@ -119,5 +119,12 @@ describe("with the contract unset", () => {
     expect((await land.POST(post({ burn: "0x" + "11".repeat(32) }))).status).toBe(503);
     expect((await practice.POST(post({ to: "G" + "A".repeat(55) }))).status).toBeGreaterThanOrEqual(400);
     vi.unstubAllEnvs();
+  });
+});
+
+describe("refunds to other chains", () => {
+  it("refuses a payment from a chain Portico does not relay to", () => {
+    const p: Payment = { to: null, amount: 19_000_000n, charge: 0n, maxCharge: 0n, origin: { kind: "cctp", domain: 5, refundTo: "0x" + "11".repeat(32) }, deadline: 0, status: "Waiting" };
+    expect(checkRefundMessage(makeMessage({ src: 27, dst: 5 }), p, PORTICO)).toMatch(/does not relay/);
   });
 });

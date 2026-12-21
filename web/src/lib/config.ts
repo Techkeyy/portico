@@ -101,17 +101,64 @@ export const PORTICO_PLACEHOLDER = "UNSET";
 export const PORTICO: string = read("VITE_PORTICO") ?? PORTICO_PLACEHOLDER;
 export const portico = () => PORTICO !== PORTICO_PLACEHOLDER;
 
-/** Base side (Circle CCTP v2). */
-export const BASE_NAME = N.baseName;
-export const BASE_CHAIN_ID = N.baseChainId;
-export const BASE_RPC = N.baseRpc;
-/** Second endpoint: the first one limits eth_getLogs, this one allows 10000 blocks. */
-export const BASE_RPC_LOGS = N.baseRpcLogs;
-export const BASE_USDC = N.baseUsdc;
-export const BASE_TOKEN_MESSENGER = N.baseTokenMessenger;
-export const BASE_MESSAGE_TRANSMITTER = N.baseMessageTransmitter;
-export const BASE_PAYMASTER = N.basePaymaster;
-export const BASE_BUNDLER = N.baseBundler;
+/** A chain USDC can come from. Circle's CCTP v2 contracts and USDC there, plus endpoints for reading it. */
+export type SourceKey = "base" | "eth" | "arb" | "op";
+export type Source = {
+  key: SourceKey;
+  name: string;
+  domain: number;
+  chainId: number;
+  rpc: string;
+  /** For long log scans: this endpoint keeps about a month of history. */
+  rpcLogs: string;
+  /** The most blocks one eth_getLogs call may cover on rpcLogs. */
+  logChunk: bigint;
+  /** Seconds per block, to turn 33 days into a block count. */
+  blockSecs: number;
+  /** Parallel log requests the free endpoint tolerates. */
+  logWorkers: number;
+  usdc: `0x${string}`;
+  tokenMessenger: `0x${string}`;
+  transmitter: `0x${string}`;
+  paymaster: `0x${string}`;
+  bundler: string;
+  explorer: string;
+};
+
+const BASE_SOURCE: Source = { key: "base", name: N.baseName, domain: 6, chainId: N.baseChainId, rpc: N.baseRpc, rpcLogs: N.baseRpcLogs, logChunk: 9_000n, blockSecs: 2, logWorkers: 6, usdc: N.baseUsdc, tokenMessenger: N.baseTokenMessenger, transmitter: N.baseMessageTransmitter, paymaster: N.basePaymaster, bundler: N.baseBundler, explorer: N.explorerBase };
+
+/** Circle's testnet CCTP v2 contracts have the same address on every EVM testnet (Circle docs, checked live 2026-12-21). */
+const TESTNET_CCTP = { tokenMessenger: TESTNET.baseTokenMessenger, transmitter: TESTNET.baseMessageTransmitter, paymaster: TESTNET.basePaymaster } as const;
+const TESTNET_EXTRA: Source[] = [
+  { key: "eth", name: "Ethereum Sepolia", domain: 0, chainId: 11155111, rpc: "https://ethereum-sepolia-rpc.publicnode.com", rpcLogs: "https://sepolia.gateway.tenderly.co", logChunk: 1_000n, blockSecs: 12, logWorkers: 2, usdc: "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238", ...TESTNET_CCTP, bundler: "https://public.pimlico.io/v2/11155111/rpc", explorer: "https://sepolia.etherscan.io" },
+  { key: "arb", name: "Arbitrum Sepolia", domain: 3, chainId: 421614, rpc: "https://arbitrum-sepolia-rpc.publicnode.com", rpcLogs: "https://sepolia-rollup.arbitrum.io/rpc", logChunk: 1_000_000n, blockSecs: 0.25, logWorkers: 1, usdc: "0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d", ...TESTNET_CCTP, bundler: "https://public.pimlico.io/v2/421614/rpc", explorer: "https://sepolia.arbiscan.io" },
+  { key: "op", name: "OP Sepolia", domain: 2, chainId: 11155420, rpc: "https://optimism-sepolia-rpc.publicnode.com", rpcLogs: "https://sepolia.optimism.io", logChunk: 10_000n, blockSecs: 2, logWorkers: 4, usdc: "0x5fd84259d66Cd46123540766Be93DFE6D43130D7", ...TESTNET_CCTP, bundler: "https://public.pimlico.io/v2/11155420/rpc", explorer: "https://sepolia-optimism.etherscan.io" },
+];
+
+/** Where USDC can come from. Mainnet has Base only until the others are checked there. */
+/** Where a proof on a testnet source chain can be seen, whichever network this build is for. */
+export const proofChain = (key: SourceKey | undefined): { name: string; explorer: string } => {
+  const s = TESTNET_EXTRA.find((x) => x.key === key);
+  return s ? { name: s.name.replace(/ Sepolia$/, ""), explorer: s.explorer } : { name: "Base", explorer: PROOF_BASE };
+};
+
+export const SOURCES: readonly Source[] = IS_MAINNET ? [BASE_SOURCE] : [BASE_SOURCE, ...TESTNET_EXTRA];
+export const BASE: Source = BASE_SOURCE;
+/** "Base, Ethereum, Arbitrum or OP": the chains in words, without "Sepolia". */
+export const SOURCE_WORDS = ((n: string[]) => (n.length < 2 ? n.join("") : `${n.slice(0, -1).join(", ")} or ${n[n.length - 1]}`))(SOURCES.map((s) => s.name.replace(/ Sepolia$/, "")));
+export const sourceByKey = (k: string | null | undefined): Source | undefined => SOURCES.find((s) => s.key === k);
+export const sourceByDomain = (d: number): Source | undefined => SOURCES.find((s) => s.domain === d);
+
+/** Base, kept under the old names for the practice wallet and scripts. */
+export const BASE_NAME = BASE.name;
+export const BASE_CHAIN_ID = BASE.chainId;
+export const BASE_RPC = BASE.rpc;
+export const BASE_RPC_LOGS = BASE.rpcLogs;
+export const BASE_USDC = BASE.usdc;
+export const BASE_TOKEN_MESSENGER = BASE.tokenMessenger;
+export const BASE_MESSAGE_TRANSMITTER = BASE.transmitter;
+export const BASE_PAYMASTER = BASE.paymaster;
+export const BASE_BUNDLER = BASE.bundler;
 
 /** Largest payment the site offers (USDC, 6 decimals). The contract has not been audited, so real money starts small. */
 export const MAX_SEND6: bigint | null = IS_MAINNET ? 20_000000n : null;
