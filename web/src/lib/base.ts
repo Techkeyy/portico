@@ -127,32 +127,58 @@ export const burnData = (p: BurnPlan, s: Source = BASE) =>
     args: [p.amount6, DOMAIN_STELLAR, p.mintRecipient, s.usdc, p.mintRecipient, p.maxFee, p.threshold, p.hook],
   });
 
+/** Pure: did the network turn the transaction down because the fee offered was under the going rate? */
+export const feeTooLow = (e: unknown) => /base fee|fee per gas less|underpriced|fee cap less|feecap/i.test(String((e as Error)?.message ?? e));
+
+/**
+ * Pure: fees with room for the base fee to rise. Some wallets offer exactly today's base fee,
+ * which fails on chains sitting at their floor (Arbitrum) the moment the fee ticks up.
+ */
+export function feesWithRoom(baseFee: bigint, tip: bigint): { maxFeePerGas: Hex; maxPriorityFeePerGas: Hex } {
+  return { maxFeePerGas: toHex(baseFee * 2n + tip), maxPriorityFeePerGas: toHex(tip) };
+}
+
+async function fees(s: Source) {
+  const c = publicClient(s);
+  const [block, tip] = await Promise.all([c.getBlock(), c.estimateMaxPriorityFeePerGas().catch(() => 0n)]);
+  return feesWithRoom(block.baseFeePerGas ?? 0n, tip);
+}
+
 /** Send approve then burn. One confirmation if the wallet batches atomically, two otherwise. Returns the burn tx hash. */
 export async function sendBurn(w: EvmWallet, from: Hex, plan: BurnPlan, s: Source = BASE): Promise<Hex> {
   const p = w.provider;
   const c = publicClient(s);
   await switchTo(p, s); // the wallet may have moved to another chain since connecting
   if (await supportsAtomicBatch(p, from, s)) {
+    // A batch cannot carry our fees. If the network refuses the wallet's own fee, nothing was sent,
+    // so the two-step route with fees we set is safe to take.
     const res = (await p.request({
       method: "wallet_sendCalls",
       params: [{ version: "2.0.0", from, chainId: toHex(s.chainId), atomicRequired: true, calls: [{ to: s.usdc, data: approveData(plan.amount6, s) }, { to: s.tokenMessenger, data: burnData(plan, s) }] }],
-    })) as string | { id: string };
-    const id = typeof res === "string" ? res : res.id;
-    for (let i = 0; i < 60; i++) {
-      // The payment is already with the wallet. A failed status read (say, the wallet locked) must not look like a failed payment.
-      const s = ((await p.request({ method: "wallet_getCallsStatus", params: [id] }).catch(() => null)) ?? {}) as { status?: number | string; receipts?: { transactionHash: Hex; status?: string }[] };
-      const rcpts = s.receipts ?? [];
-      const done = s.status === 200 || s.status === "CONFIRMED";
-      if (done && rcpts.length) return rcpts[rcpts.length - 1].transactionHash;
-      if (typeof s.status === "number" && s.status >= 400) throw new Error("The wallet could not complete the payment.");
-      await new Promise((r) => setTimeout(r, 2000));
-    }
-    throw new Error("Your wallet has the payment but has not confirmed it. Check its activity before you pay again.");
+    }).catch((e: unknown) => {
+      if (feeTooLow(e)) return null;
+      throw e;
+    })) as string | { id: string } | null;
+    if (res !== null) return waitForBatch(p, res);
   }
-  const ap = (await p.request({ method: "eth_sendTransaction", params: [{ from, to: s.usdc, data: approveData(plan.amount6, s) }] })) as Hex;
+  const ap = (await p.request({ method: "eth_sendTransaction", params: [{ from, to: s.usdc, data: approveData(plan.amount6, s), ...(await fees(s)) }] })) as Hex;
   await c.waitForTransactionReceipt({ hash: ap });
-  const burn = (await p.request({ method: "eth_sendTransaction", params: [{ from, to: s.tokenMessenger, data: burnData(plan, s) }] })) as Hex;
+  const burn = (await p.request({ method: "eth_sendTransaction", params: [{ from, to: s.tokenMessenger, data: burnData(plan, s), ...(await fees(s)) }] })) as Hex;
   return burn;
+}
+
+async function waitForBatch(p: Eip1193, res: string | { id: string }): Promise<Hex> {
+  const id = typeof res === "string" ? res : res.id;
+  for (let i = 0; i < 60; i++) {
+    // The payment is already with the wallet. A failed status read (say, the wallet locked) must not look like a failed payment.
+    const s = ((await p.request({ method: "wallet_getCallsStatus", params: [id] }).catch(() => null)) ?? {}) as { status?: number | string; receipts?: { transactionHash: Hex; status?: string }[] };
+    const rcpts = s.receipts ?? [];
+    const done = s.status === 200 || s.status === "CONFIRMED";
+    if (done && rcpts.length) return rcpts[rcpts.length - 1].transactionHash;
+    if (typeof s.status === "number" && s.status >= 400) throw new Error("The wallet could not complete the payment.");
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  throw new Error("Your wallet has the payment but has not confirmed it. Check its activity before you pay again.");
 }
 
 // ---------- receipts ----------

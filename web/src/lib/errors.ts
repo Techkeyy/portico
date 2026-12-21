@@ -22,6 +22,8 @@ export function explainError(e: unknown): string {
   const m = raw.toLowerCase();
   const code = /error\(contract, #(\d+)\)/i.exec(raw);
   if (code) return CONTRACT_ERRORS[Number(code[1])] ?? `Portico refused this (contract error ${code[1]}).`;
+  if (/base fee|fee per gas less|underpriced|fee cap less/.test(m))
+    return "The network fee your wallet offered was a little too low, so nothing was sent. Try again.";
   if (m.includes("controller is locked") || m.includes("wallet is locked"))
     return "Your wallet is locked. Open it, unlock it, then try again.";
   if (m.includes("user declined") || m.includes("user rejected") || m.includes("rejected the request") || m.includes("denied"))

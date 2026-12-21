@@ -100,3 +100,20 @@ describe("proof cards", () => {
     expect(new Set(PROOFS.map((p) => p.chain ?? "base"))).toEqual(new Set(["base", "eth", "op", "arb"]));
   });
 });
+
+describe("network fees", () => {
+  it("recognises a fee under the base fee, and says so in plain words", async () => {
+    const { feeTooLow } = await import("../src/lib/base");
+    const { explainError } = await import("../src/lib/errors");
+    const raw = new Error("RPC 0x66eee Custom eth_sendRawTransaction: max fee per gas less than block base fee: address 0x50, maxFeePerGas: 20000000 baseFee: 20004000");
+    expect(feeTooLow(raw)).toBe(true);
+    expect(feeTooLow(new Error("replacement transaction underpriced"))).toBe(true);
+    expect(feeTooLow(new Error("User rejected the request."))).toBe(false);
+    expect(explainError(raw)).toMatch(/too low, so nothing was sent/);
+  });
+  it("offers twice the base fee plus the tip", async () => {
+    const { feesWithRoom } = await import("../src/lib/base");
+    expect(feesWithRoom(20_004_000n, 0n)).toEqual({ maxFeePerGas: "0x2627940", maxPriorityFeePerGas: "0x0" });
+    expect(BigInt(feesWithRoom(20_004_000n, 1n).maxFeePerGas)).toBe(40_008_001n);
+  });
+});
