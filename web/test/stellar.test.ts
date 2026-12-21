@@ -42,6 +42,8 @@ describe("stellar helpers", () => {
     expect(explainError(new Error("HostError: Error(Contract, #7)"))).toMatch(/no recipient/);
     expect(explainError(new Error("Error(Contract, #8)"))).toMatch(/window is still open/);
     expect(explainError(new Error("Error(Contract, #99)"))).toMatch(/contract error 99/);
+    expect(explainError({ code: -32603, message: "KeyringController - The operation cannot be completed while the controller is locked.", data: {} })).toMatch(/wallet is locked/);
+    expect(explainError({ code: 4001, message: "User rejected the request." })).toMatch(/cancelled/);
     expect(explainError(new Error("Failed to fetch"))).toMatch(/Network/);
     expect(explainError(new Error("Account not found: G..."))).toMatch(/does not exist yet/);
   });

@@ -131,14 +131,15 @@ export async function sendBurn(w: EvmWallet, from: Hex, plan: BurnPlan): Promise
     })) as string | { id: string };
     const id = typeof res === "string" ? res : res.id;
     for (let i = 0; i < 60; i++) {
-      const s = (await p.request({ method: "wallet_getCallsStatus", params: [id] })) as { status?: number | string; receipts?: { transactionHash: Hex; status?: string }[] };
+      // The payment is already with the wallet. A failed status read (say, the wallet locked) must not look like a failed payment.
+      const s = ((await p.request({ method: "wallet_getCallsStatus", params: [id] }).catch(() => null)) ?? {}) as { status?: number | string; receipts?: { transactionHash: Hex; status?: string }[] };
       const rcpts = s.receipts ?? [];
       const done = s.status === 200 || s.status === "CONFIRMED";
       if (done && rcpts.length) return rcpts[rcpts.length - 1].transactionHash;
       if (typeof s.status === "number" && s.status >= 400) throw new Error("The wallet could not complete the payment.");
       await new Promise((r) => setTimeout(r, 2000));
     }
-    throw new Error("The wallet took too long to confirm the payment.");
+    throw new Error("Your wallet has the payment but has not confirmed it. Check its activity before you pay again.");
   }
   const ap = (await p.request({ method: "eth_sendTransaction", params: [{ from, to: BASE_USDC, data: approveData(plan.amount6) }] })) as Hex;
   await c.waitForTransactionReceipt({ hash: ap });
