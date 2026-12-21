@@ -105,6 +105,9 @@ export function PayView(p: PayViewProps) {
                   {p.msg.tx && <> <a href={`${EXPLORER_STELLAR}/tx/${p.msg.tx}`} target="_blank" rel="noopener noreferrer">See the transaction</a></>}
                 </p>
               )}
+              {t.state === "delivered" && t.recipient && (
+                <p className="hint"><a href={`${EXPLORER_STELLAR}/account/${t.recipient}`} target="_blank" rel="noopener noreferrer">See this account's balance on Stellar</a>. Some wallets take a while to show a new account. If yours still says zero, the money is there.</p>
+              )}
             </div>
           </div>
         </div>
