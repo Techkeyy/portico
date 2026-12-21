@@ -75,6 +75,9 @@ export function PayView(p: PayViewProps) {
                   <Action onClick={p.onOpenWallets} why={p.busy ? "Signing, one moment." : noId} variant="primary">Choose a Stellar wallet to claim</Action>
                 )}
                 {p.mine && p.wallets === null && <button type="button" className="btn quiet" onClick={p.onOpenWallets}>Use a Stellar wallet instead</button>}
+                {!p.mine && t.charge !== null && t.charge > 0n && (
+                  <p className="hint">Your wallet may still remember this account as empty and warn that you cannot pay the fee. Portico has already put XLM in it, so you can continue.</p>
+                )}
                 {p.wallets && (
                   <ul className="wallets" aria-label="Stellar wallets">
                     {p.wallets.map((x) => (

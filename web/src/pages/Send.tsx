@@ -244,7 +244,6 @@ function WalletDoor() {
     !portico() ? "Portico's contract is not live on testnet yet, so payments are switched off in this build."
     : !acct ? "Connect your Base wallet first."
     : bal && amount6 !== null && bal.usdc < amount6 ? `You have ${fmtBase(bal.usdc)} USDC on Base, which is less than this payment.`
-    : bal && bal.eth === 0n ? "Your wallet has no ETH on Base Sepolia for the network fee."
     : busy ? "Waiting for your wallet."
     : null;
 
@@ -326,6 +325,7 @@ function WalletDoor() {
             ) : (
               <p className="status ok">Connected: <code>{shortAddr(acct)}</code>{bal && <> &middot; {fmtBase(bal.usdc)} USDC &middot; {formatUnits(bal.eth, 18, 3).slice(0, 7)} ETH</>}</p>
             )}
+            {bal && bal.eth === 0n && <p className="hint">This wallet has no ETH on Base Sepolia. Some wallets, such as MetaMask, may cover the fee. Others will ask you to add a little ETH.</p>}
             <Action onClick={pay} why={whyPay}>{`Pay ${amt || "0"} USDC`}</Action>
             <p className="live" role="status" aria-live="polite">{msg}</p>
           </section>

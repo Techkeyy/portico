@@ -99,7 +99,7 @@ We used Rust 1.95. Building the contract needs [Stellar CLI](https://github.com/
 | A submitter hides the recipient's USDC line to force a paid setup | Stellar aborts the whole transaction |
 | 1,000 random operations, checked after each one | The contract always held at least what it owed |
 
-53 contract tests and 72 web tests. The contract tests use Stellar's real token contract and mocks for Circle and Reflector; the live transactions above cover the real ones. Our full review is in [SECURITY.md](docs/SECURITY.md). It is our own, not an outside audit.
+We also paid from MetaMask to a never-used address and claimed in Varial (formerly Freighter), by hand. 53 contract tests and 72 web tests. The contract tests use Stellar's real token contract and mocks for Circle and Reflector; the live transactions above cover the real ones. Our full review is in [SECURITY.md](docs/SECURITY.md). It is our own, not an outside audit.
 
 **What live testing caught:** in the first deployment each landing cost its submitter about 0.8 XLM in storage fees and paid back 0.1, so nobody else would have had a reason to submit one. It now costs about 0.12 and pays back 0.2.
 

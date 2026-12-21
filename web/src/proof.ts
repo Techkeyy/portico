@@ -65,6 +65,6 @@ export const PROOFS: Proof[] = [
 ];
 
 export const STILL_TO_PROVE: string[] = [
-  "A payment sent from a browser wallet such as MetaMask",
-  "A claim signed in a real Stellar wallet. So far we used test keys",
+  "A payment from a wallet that holds no ETH at all",
+  "Real money. Everything here ran on test networks",
 ];
