@@ -235,7 +235,7 @@ export function Pay({ hash, from }: { hash: string; from?: string | null }) {
       const r = await fetch("/api/refund", { method: "POST", body: JSON.stringify({ id: t.id }) });
       const j = (await r.json()) as { error?: string; status?: string; note?: string; stellarTx?: string };
       if (!r.ok && r.status !== 202) setMsg({ kind: "bad", text: j.error ?? "That did not work. The money is still safe." });
-      else setMsg({ kind: j.status === "refunded" ? "ok" : "wait", text: j.status === "refunded" ? `Sent back. ${fromName(t)} will show it shortly.` : `Stellar has sent it back. ${fromName(t)} is confirming it.`, tx: j.stellarTx });
+      else setMsg({ kind: j.status === "refunded" ? "ok" : "wait", text: j.status === "refunded" ? `Sent back. ${t.source ? fromName(t) : "The sending chain"} will show it shortly.` : `Stellar has sent it back. ${t.source ? fromName(t) : "The sending chain"} is confirming it.`, tx: j.stellarTx });
       poke.current();
     } catch (e) {
       setMsg({ kind: "bad", text: explainError(e) });

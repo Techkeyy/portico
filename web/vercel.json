@@ -6,5 +6,5 @@
     "api/practice.ts": { "maxDuration": 60 },
     "api/sweep.ts": { "maxDuration": 300 }
   },
-  "rewrites": [{ "source": "/((?!api/).*)", "destination": "/index.html" }]
+  "rewrites": [{ "source": "/((?!api/|assets/).*)", "destination": "/index.html" }]
 }

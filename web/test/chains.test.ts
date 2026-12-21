@@ -117,3 +117,22 @@ describe("network fees", () => {
     expect(BigInt(feesWithRoom(20_004_000n, 1n).maxFeePerGas)).toBe(40_008_001n);
   });
 });
+
+describe("pages after a new release", () => {
+  const mem = () => {
+    const m = new Map<string, string>();
+    return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
+  };
+  it("reloads once when a page's code is gone, and not again", async () => {
+    const { freshImport } = await import("../src/App");
+    const store = mem();
+    let reloads = 0;
+    void freshImport(() => Promise.reject(new Error("Failed to fetch dynamically imported module")), store, () => reloads++);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(reloads).toBe(1);
+    await expect(freshImport(() => Promise.reject(new Error("still gone")), store, () => reloads++)).rejects.toThrow("still gone");
+    expect(reloads).toBe(1);
+    expect(await freshImport(() => Promise.resolve(7), store)).toBe(7);
+    expect(store.getItem("portico:reloaded")).toBeNull();
+  });
+});

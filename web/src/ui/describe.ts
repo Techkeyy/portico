@@ -14,6 +14,8 @@ const when = (sec: number) =>
 /** The contract has the final word: a payment it holds for a recipient is not bad hook data, whatever the message decoder said. */
 /** The chain the payment came from, in words. */
 export const fromName = (t: Pick<Track, "source">) => sourceByKey(t.source)?.name ?? "the sending chain";
+/** The same, to start a sentence. */
+const FromName = (t: Pick<Track, "source">) => sourceByKey(t.source)?.name ?? "The sending chain";
 
 export const badNote = (t: Track) => t.badHook && t.recipient === null;
 
@@ -61,7 +63,7 @@ export function wordsFor(t: Track, now: number): Words {
   const left = t.deadline === null ? null : t.deadline - now;
   switch (t.state) {
     case "sending":
-      return { kind: "wait", head: `On its way from ${fromName(t)}`, body: `The payment was sent. ${fromName(t)} is confirming it. Nothing has reached Stellar yet. If this stays for more than a few minutes, check that the link is right.` };
+      return { kind: "wait", head: `On its way from ${fromName(t)}`, body: `The payment was sent. ${FromName(t)} is confirming it. Nothing has reached Stellar yet. If this stays for more than a few minutes, check that the link is right.` };
     case "circle":
       return { kind: "wait", head: "Circle is confirming it", body: "Circle checks the payment before it can arrive on Stellar. This often takes seconds, sometimes a few minutes. You can leave this page open." };
     case "landing":
@@ -88,7 +90,7 @@ export function wordsFor(t: Track, now: number): Words {
             : "The claim window is over. Anyone can send the money back to the sender. A late claim still works until that happens. What the setup already spent is not returned.",
       };
     case "refunding":
-      return { kind: "wait", head: "Going back to the sender", body: `Stellar has released the money. ${fromName(t)} is minting it back to the sender's address. It is not home until ${fromName(t)} confirms.` };
+      return { kind: "wait", head: "Going back to the sender", body: `Stellar has released the money. ${FromName(t)} is minting it back to the sender's address. It is not home until ${fromName(t)} confirms.` };
     case "refunded":
       return { kind: "done", head: "Back with the sender", body: `The money was sent back and ${fromName(t)} has confirmed it. What the setup already spent was not returned.` };
     case "failed":
