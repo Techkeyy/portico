@@ -1,18 +1,20 @@
 # Portico
 
-**[Live site](https://portico-topaz.vercel.app)** · **[A real payment](https://portico-topaz.vercel.app/pay/0xcc6375885639da9c105309a250e6bfd90919a3aaaeb8c215bee63d6fcdec2d94)** · **[Contract](https://stellar.expert/explorer/testnet/contract/CCENLIZKYNXOZWMHFTCEJ25KZ6PE63PQB64225T3YF3TRZYEVCIN5IMA)** · [Security review](docs/SECURITY.md)
+**[Live site](https://portico-topaz.vercel.app)** · **[A real payment](https://portico-topaz.vercel.app/pay/0xcc6375885639da9c105309a250e6bfd90919a3aaaeb8c215bee63d6fcdec2d94)** · **[Contract](https://stellar.expert/explorer/testnet/contract/CCENLIZKYNXOZWMHFTCEJ25KZ6PE63PQB64225T3YF3TRZYEVCIN5IMA)** · [Spec](docs/SPEC.md) · [Security review](docs/SECURITY.md)
 
-**Pay someone in USDC on Stellar before they have ever used Stellar.** You send from Base, Ethereum, Arbitrum or Optimism. The payment opens their account, waits safely, and is theirs with one signature. If they never claim it, it goes back to you on Base.
+**Pay someone in USDC on Stellar before they have ever used Stellar.** You send from Base, Ethereum, Arbitrum or Optimism. The payment opens their account, waits safely, and is theirs with one signature. If they never claim it, it goes back to you on the chain it came from.
 
 > *"Why can't I send USDC to a brand new Stellar address?"*
 
-A new Stellar address cannot hold USDC. It first needs XLM to exist, then a USDC line (a *trustline*), and somebody has to fund both before the first payment can arrive. MetaMask, which made Stellar a default network in October 2026, warns that bridged tokens [can be lost](https://support.metamask.io/configure/networks/stellar/) when that line is missing.
-
-Today someone has to fund the account first. With Portico, the payment does.
+![Portico's home page: a small portico with three columns, a lit lamp over the door, and what a 5 USDC payment turns into](docs/screenshots/home.png)
 
 Built for Stellar Hacks: Full Orbit, December 2026. It runs on Stellar testnet and on the Sepolia testnets of Base, Ethereum, Arbitrum and Optimism, with test money only.
 
-## The same payment, three ways
+**Try it in a minute, no wallet needed:** open [the send page](https://portico-topaz.vercel.app/app), keep "Try it with test money", and press the button. You get a brand new Stellar address, 1 test USDC is sent to it from Base, and you claim it yourself.
+
+## Why this exists
+
+A new Stellar address cannot hold USDC. It first needs XLM to exist, then a USDC line (a *trustline*), and somebody has to pay for both before the first payment can arrive. MetaMask, which made Stellar a default network in October 2026, warns that bridged tokens [can be lost](https://support.metamask.io/configure/networks/stellar/) when that line is missing.
 
 | To a Stellar address that has never been used | What happens |
 |---|---|
@@ -20,13 +22,59 @@ Built for Stellar Hacks: Full Orbit, December 2026. It runs on Stellar testnet a
 | Circle's own `CctpForwarder` | Fails with the same error |
 | **Portico** | The account opens, the USDC waits, the recipient signs once |
 
-We measured the first two on testnet by simulating the delivery, the second with [a real burn on Base](https://sepolia.basescan.org/tx/0xfce1963b3639c807e6fccc416071e3fe422d7b7633421c1e6859c75f9771f6fa). Repeat it with `npm run compare` (it needs a funded test key).
+I measured the first two on testnet by simulating the delivery, the second with [a real burn on Base](https://sepolia.basescan.org/tx/0xfce1963b3639c807e6fccc416071e3fe422d7b7633421c1e6859c75f9771f6fa). Repeat it with `npm run compare` (it needs a funded test key).
+
+[SEP-61](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0061.md) and [authline](https://github.com/theahaco/authline) use the same new Stellar features to help a holder open a line for an asset that is already on Stellar. Nobody in that flow is being paid from another chain. Portico covers that gap: **the payment itself pays for the setup.**
+
+```text
+  Base, Ethereum,            Circle              Portico, on Stellar           Recipient
+  Arbitrum, Optimism         (CCTP)              (contract, no owner)
+ +------------------+    +-------------+    +---------------------------+    +-----------+
+ | sender burns     |--->| signs that  |--->| opens the account: 2 XLM, |--->| signs     |
+ | 5 USDC           |    | it happened |    | paid out of the USDC      |    | once,     |
+ +------------------+    +-------------+    | holds the rest            |    | gets USDC |
+          ^                                 +---------------------------+    +-----------+
+          |                                               |
+          +------------- nobody claimed in time ----------+
+```
+
+## What it does
+
+1. **Pays.** The sender burns USDC through Circle's CCTP. The message names Portico as the only contract that may receive it, and carries the recipient, the refund address, the most the setup may cost, and how long the recipient has.
+2. **Lands.** Anyone submits Circle's signed message to `land`. If the recipient can already hold USDC, they are paid at once and nothing is charged.
+3. **Sets up.** If not, Portico sends them 2 XLM, which creates the account, and takes that XLM's price out of the payment, using the Reflector price. The XLM belongs to the recipient.
+4. **Waits for one signature.** The recipient signs `claim`. It opens the USDC line and pays them in the same transaction.
+5. **Or goes back.** After the deadline, anyone can call `refund`. Portico burns the USDC on Stellar and Circle mints it to the sender's address on the chain it came from. My server checks for unclaimed payments once a day and does this for you.
+
+| | |
+|---|---|
+| ![Send page: the amount, the setup cost, and the most it may take](docs/screenshots/send.png) | ![Payment page: waiting at the door, with a claim button](docs/screenshots/waiting.png) |
+| **Send.** The cost is shown before you pay, and you set the most it may take. | **Waiting.** The account is open, the money is safe, one signature takes it. |
+| ![Payment page: delivered, all three columns standing](docs/screenshots/claimed.png) | ![Payment page at night: back with the sender](docs/screenshots/refunded.png) |
+| **Claimed.** Every column stands: account, USDC line, money. | **Never claimed.** Night has fallen, and the money is back with the sender. |
+
+The sky in the picture is the claim window. It is morning when money arrives and night when it can go back.
+
+<img src="docs/screenshots/waiting-phone.png" alt="The same waiting payment on a phone" width="260">
+
+The recipient usually opens this link on a phone, so the page is built for one.
+
+## The payment pays for its own setup
+
+**This became possible in 2026.** [CAP-73](https://github.com/stellar/stellar-protocol/blob/master/core/cap-0073.md) lets a contract create an account and open a trustline, and CCTP arrived on Stellar. A Stellar transaction can hold only one contract call, so the older sponsored-account method cannot share a transaction with a CCTP landing. Portico does the landing, the new account and the charge in one call.
+
+- **The sender sets the limit.** The setup never takes more than the maximum in the payment. If it would, nothing is charged and the money waits in full.
+- **Trouble never blocks a landing.** No price, an old price or no XLM left: the payment still lands, waits, and can go back in full.
+- **Landing pays for itself.** Whoever submits a landing that opens an account gets 0.2 XLM. It costs them about 0.12, so it does not have to be me.
+- **Nobody owns it.** No admin, no pause, no upgrade, no withdrawal function. A waiting payment can only go to the recipient, or back to the address the sender chose.
+
+You do trust three things: Circle's signature that the USDC was burned, Reflector's XLM price (capped by the sender's maximum), and somebody to submit the landing and the refund. Refunds, and landings that open no account, pay nothing, so in practice my server or the people involved submit those.
 
 ## Proof
 
-The contract on Stellar testnet: [`CCENLIZKYNXOZWMHFTCEJ25KZ6PE63PQB64225T3YF3TRZYEVCIN5IMA`](https://stellar.expert/explorer/testnet/contract/CCENLIZKYNXOZWMHFTCEJ25KZ6PE63PQB64225T3YF3TRZYEVCIN5IMA)
+The contract on Stellar testnet: [`CCENLIZKYNXOZWMHFTCEJ25KZ6PE63PQB64225T3YF3TRZYEVCIN5IMA`](https://stellar.expert/explorer/testnet/contract/CCENLIZKYNXOZWMHFTCEJ25KZ6PE63PQB64225T3YF3TRZYEVCIN5IMA). The source here builds to exactly the code that is deployed, and [you can check that](docs/DEPLOY.md).
 
-**A payment to a never-used address.** We controlled both ends of this test.
+**A payment to a never-used address.** I controlled both ends of this test.
 
 | Step | Transaction |
 |---|---|
@@ -55,88 +103,91 @@ The missing 0.28 USDC paid for the 2 XLM that opened the account, and for landin
 
 Each sent 2 USDC.
 
-## How it works
-
-1. **Pay.** The sender burns USDC on Base, Ethereum, Arbitrum or Optimism through Circle's CCTP. The message names Portico as the only contract that may receive it, and carries the recipient, the refund address, the most the setup may cost, and how long the recipient has.
-2. **Land.** Anyone submits Circle's signed message to `land`. If the recipient can already hold USDC, they are paid at once.
-3. **Set up.** If not, Portico sends them 2 XLM, which creates the account, and takes that XLM's price out of the payment, using the Reflector price. The XLM belongs to the recipient.
-4. **Claim.** The recipient signs `claim` once. It opens the USDC line and pays them in the same transaction.
-5. **Or go back.** After the deadline, anyone can call `refund`. Our server checks for unclaimed payments once a day and does it for you. Portico burns the USDC on Stellar and Circle mints it to the sender's address on Base.
-
-This became possible in 2026. [CAP-73](https://github.com/stellar/stellar-protocol/blob/master/core/cap-0073.md) lets a contract create an account and open a trustline, and CCTP arrived on Stellar. A Stellar transaction can hold only one contract call, so the older sponsored-account method cannot share a transaction with a CCTP landing.
-
-## Who can touch the money
-
-A waiting payment can only go to the recipient, or back to the address the sender chose. The one thing taken out is the setup cost, never more than the sender allowed. The contract has no admin, no pause, no upgrade and no withdrawal function. Nobody, including us, can change that.
-
-You do trust three things: Circle's signature that the USDC was burned, Reflector's XLM price (capped by the sender's maximum), and somebody to submit the landing and the refund. Anyone can submit them. A landing that sets up an account pays 0.2 XLM to whoever did. Other landings and refunds pay nothing, so in practice our server or the people involved submit those.
-
 ## How to run
 
-You need Node 22.12 or newer.
+You need Node 22.12 or newer. No keys and no wallet are needed to look around.
 
 ```bash
 git clone https://github.com/Techkeyy/portico
 cd portico/web
 npm install
-echo "VITE_PORTICO=CCENLIZKYNXOZWMHFTCEJ25KZ6PE63PQB64225T3YF3TRZYEVCIN5IMA" > .env.local
+cp .env.example .env.local
 npm run dev
 ```
 
-Open the address it prints. Quotes, address checks and payment pages read the live testnet with no keys. For example, `/pay/0xcc6375885639da9c105309a250e6bfd90919a3aaaeb8c215bee63d6fcdec2d94` shows the payment above.
+Open the address it prints. Quotes, address checks and payment pages read the live testnet. For example, `/pay/0xcc6375885639da9c105309a250e6bfd90919a3aaaeb8c215bee63d6fcdec2d94` shows the first payment above.
 
-To submit landings, refunds and practice payments from your own machine, add the server keys listed in [`web/.env.example`](web/.env.example). `npm run e2e` then runs a whole payment from the command line, and `npm run e2e -- --refund` runs a refund. Set `E2E_FROM` to `eth`, `arb` or `op` to pay from another chain. From Ethereum the wallet also needs a little ETH for gas.
-
-Tests:
+**Tests**, from the top folder. The contract tests need Rust 1.95 and take a few minutes.
 
 ```bash
-cd web && npm test
-cd contracts/portico && cargo test
+(cd web && npm test)
+(cd contracts/portico && cargo test)
 ```
 
-We used Rust 1.95. Building the contract needs [Stellar CLI](https://github.com/stellar/stellar-cli) 30 or newer: `stellar contract build`.
+**With your own keys.** Fill in the server keys in `web/.env.local` to land, refund and send practice payments from your machine. Then, in `web/`:
 
-## How we tried to break it
-
-| Attempt | Result |
+| Command | What it does |
 |---|---|
-| Somebody else claims | Refused. Only the recipient's signature works |
-| Claim, deliver or refund twice, or land the same message twice | Refused |
-| Refund one second early | Refused |
-| The price feed is missing, stale, zero, negative or from the future | The payment still lands and waits. Nothing is charged |
-| The setup would cost more than the sender allowed | No setup, no charge. It waits, and can go back |
-| The payment's instructions are damaged | Nobody can claim it. It can go back at once |
-| A submitter hides the recipient's USDC line to force a paid setup | Stellar aborts the whole transaction |
-| 1,000 random operations, checked after each one | The contract always held at least what it owed |
+| `npm run e2e` | A whole payment from the command line: pay, land, claim, check the balances |
+| `npm run e2e -- --refund` | Pays, waits 10 minutes, refunds, and checks the money is back |
+| `npm run compare` | Shows what happens to the same payment without Portico |
 
-We also paid from MetaMask to a never-used address and claimed in Varial (formerly Freighter), by hand. 53 contract tests and 72 web tests. The contract tests use Stellar's real token contract and mocks for Circle and Reflector; the live transactions above cover the real ones. Our full review is in [SECURITY.md](docs/SECURITY.md). It is our own, not an outside audit.
+Set `E2E_FROM` to `eth`, `arb` or `op` to pay from another chain.
 
-**What live testing caught:** in the first deployment each landing cost its submitter about 0.8 XLM in storage fees and paid back 0.1, so nobody else would have had a reason to submit one. It now costs about 0.12 and pays back 0.2.
+**Deploy your own contract:** [docs/DEPLOY.md](docs/DEPLOY.md).
 
-## What is where
+## Architecture
 
 | Path | Job |
 |---|---|
 | `contracts/portico/src/lib.rs` | Entry points and the life of a payment |
 | `contracts/portico/src/message.rs` | Reads Circle's message and the sender's instructions |
 | `contracts/portico/src/pricing.rs` | Reflector price, freshness check, setup cost |
-| `web/src/lib/track.ts` | Works out where a payment stands from its transaction hash alone, on whichever chain it was sent |
-| `web/src/lib/refunds.ts` | Checks a refund is really ours before finishing it on the sender's chain |
-| `web/api/` | Submits landings and refunds, sends practice payments |
-| `docs/SPEC.md` | The contract's rules, the result of every ending, known limits |
+| `web/src/lib/track.ts` | Works out where a payment stands from its transaction hash alone |
+| `web/src/lib/evm.ts` | Pays from the sender's wallet, on any of the four chains |
+| `web/src/lib/stellar.ts` | Quotes, address checks, claims and landings on Stellar |
+| `web/src/lib/refunds.ts` | Checks a refund is really Portico's before finishing it |
+| `web/api/` | Submits landings and refunds, sends practice payments, sweeps once a day |
+| `web/src/ui/Machine.tsx` | The portico drawing, one component for every page |
+
+There is no database. A payment page needs only the transaction hash: the sender's chain, Circle and the contract hold everything else.
+
+## How I tried to break it
+
+56 contract tests and 92 web tests, run on every push. The contract tests use Stellar's real token contract and mocks for Circle and Reflector. The live transactions above cover the real ones.
+
+| Attempt | Result | Test |
+|---|---|---|
+| Somebody else claims | Refused | `claim_by_a_non_recipient_fails` |
+| Claim, deliver or refund twice | Refused | `claim_deliver_refund_twice` |
+| Land the same message twice | Refused | `landing_the_same_message_twice_fails` |
+| Refund one second early | Refused | `refund_one_second_early_fails` |
+| The price is missing, zero, negative or broken | It lands and waits, nothing charged | `missing_zero_negative_and_broken_prices_skip_without_failing` |
+| The price is old | The same | `row_not_set_up_stale_price` |
+| The setup costs one unit more than allowed | No setup, no charge | `charge_equal_to_max_works_one_over_skips` |
+| The payment's instructions are damaged | It can go back at once | `every_malformed_shape_becomes_refundable` |
+| Circle refuses the refund | Nothing changes, and it works later | `a_refund_that_circle_refuses_changes_nothing_and_works_later` |
+| 1,000 random steps, checked after each | It always held what it owed | `balance_always_covers_till_plus_waiting` |
+| **Open the account after the deadline** | **Works, and should not.** The sender loses the setup cost, never more than their maximum | `a_late_activate_costs_the_sender_the_charge_and_no_more` |
+
+**The contract always holds at least its own earnings plus every waiting payment.**
+
+The last attempt is a real weakness, found after deployment. It needs a setup that failed first, and nobody can take the payment itself. The fix is one line in the next deployment. Details are in [SECURITY.md](docs/SECURITY.md), which is my own review and not an outside audit.
+
+**What live testing caught:** in the first deployment each landing cost its submitter about 0.8 XLM in storage fees and paid back 0.1, so nobody else would have had a reason to submit one. Later, a claim failed on a computer whose clock was five hours slow, so Portico now takes the time from Stellar and not from the device.
+
+I also paid from MetaMask to a never-used address and claimed in Varial (formerly Freighter), by hand.
 
 ## Limits
 
-- Circle's gas service turns down payments on Ethereum Sepolia without giving a reason. Where it does, our server pays gas in ETH instead. People paying from their own wallet are not affected, because the wallet pays gas.
-- The practice payment (test money, no wallet) is from Base only.
-- Live on testnet only so far. The code also builds for mainnet (`VITE_NETWORK=mainnet` with `VITE_PORTICO` set to a mainnet contract), but we have not deployed there yet. By our estimate a mainnet landing costs its submitter about 0.10 XLM in storage, against a 0.2 XLM tip. The contract has not been audited, so the mainnet site limits a payment to 20 USDC. The contract itself has no such limit.
-- MetaMask's Stellar signing works on mainnet only, so on testnet the recipient uses another Stellar wallet or the practice key. We have not tested a MetaMask claim.
-- What the setup spent is not refunded: the recipient keeps that XLM even if they never claim.
-- If we stop running our server, payments still work, but somebody has to submit the landing or the refund.
+- **Testnet only so far.** The code also builds for mainnet (`VITE_NETWORK=mainnet` with `VITE_PORTICO` set to a mainnet contract), from Base only. By my estimate a mainnet landing costs its submitter about 0.10 XLM in storage, against a 0.2 XLM tip. The contract has not been audited, so the mainnet site limits a payment to 20 USDC. The contract itself has no such limit.
+- **What the setup spent is not refunded.** The recipient keeps that XLM even if they never claim.
+- **Somebody has to submit.** If my server stops, payments still work, but someone must send the landing or the refund.
+- **Ethereum gas.** Circle's gas service turns down payments on Ethereum Sepolia without giving a reason, so there my server pays gas in ETH. People paying from their own wallet are not affected.
+- **MetaMask signs on Stellar mainnet only.** On testnet the recipient uses another Stellar wallet or the practice key. I have not tested a MetaMask claim.
+- **Practice payments** are from Base only.
 
-## Related work
-
-[SEP-61](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0061.md) and [authline](https://github.com/theahaco/authline) use the same CAP-73 features to help a new holder open a trustline for an asset already on Stellar. Portico is for money arriving from another chain: the payment itself pays for the setup, and it goes back to where it came from if nobody claims it.
+The full list is at the end of [SPEC.md](docs/SPEC.md).
 
 ## License
 
