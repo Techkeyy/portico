@@ -224,7 +224,10 @@ fn row_not_set_up_payment_too_small() {
     assert!(!h.exists(&a));
     h.advance(WEEK);
     h.p.refund(&id);
-    assert_eq!(h.messenger.burns().get(0).unwrap().canonical_amount, CHARGE_NEW / 10);
+    assert_eq!(
+        h.messenger.burns().get(0).unwrap().canonical_amount,
+        CHARGE_NEW / 10
+    );
 }
 
 #[test]
@@ -250,8 +253,14 @@ fn row_bad_hook_data_refunded_at_once() {
     let mut h = world();
     let id = h.land_hook(AMOUNT6, std::vec![1, 2, 3]);
     let p = h.p.payment(&id).unwrap();
-    assert_eq!((p.to.clone(), p.status, p.amount), (None, Status::Waiting, AMOUNT));
-    assert_eq!(p.origin, Origin::Cctp(6, soroban_sdk::BytesN::from_array(&h.e, &SENDER)));
+    assert_eq!(
+        (p.to.clone(), p.status, p.amount),
+        (None, Status::Waiting, AMOUNT)
+    );
+    assert_eq!(
+        p.origin,
+        Origin::Cctp(6, soroban_sdk::BytesN::from_array(&h.e, &SENDER))
+    );
     h.p.refund(&id); // no waiting for the deadline
     let b = h.messenger.burns().get(0).unwrap();
     assert_eq!(b.canonical_amount, AMOUNT / 10);
@@ -282,8 +291,14 @@ fn a_failed_tip_stays_in_the_float_and_never_blocks_the_landing() {
     let a = h.new_g();
     let float = h.p.stats().float_xlm;
     let id = h.p.land(
-        &Msg { nonce: 3, domain: 6, sender: SENDER, amount6: AMOUNT6, hook: hook(0, raw(&a), [0; 32], 5_000_000, 0) }
-            .build(&h),
+        &Msg {
+            nonce: 3,
+            domain: 6,
+            sender: SENDER,
+            amount6: AMOUNT6,
+            hook: hook(0, raw(&a), [0; 32], 5_000_000, 0),
+        }
+        .build(&h),
         &soroban_sdk::Bytes::new(&h.e),
         &ghost,
     );
@@ -300,21 +315,38 @@ fn events_for_the_whole_life_of_a_payment() {
     let mut h = world();
     let a = h.new_g();
     let id = h.land_to(&a, AMOUNT6, 5_000_000, 0);
-    let has = |h: &H, ev: soroban_sdk::xdr::ContractEvent| h.e.events().all().events().contains(&ev);
-    let landed = Landed { id: id.clone(), recipient: Some(a.clone()), amount: AMOUNT };
+    let has =
+        |h: &H, ev: soroban_sdk::xdr::ContractEvent| h.e.events().all().events().contains(&ev);
+    let landed = Landed {
+        id: id.clone(),
+        recipient: Some(a.clone()),
+        amount: AMOUNT,
+    };
     assert!(has(&h, landed.to_xdr(&h.e, &h.me)));
-    let set_up = SetUp { id: id.clone(), recipient: a.clone(), need_xlm: 2 * XLM, charge: CHARGE_NEW };
+    let set_up = SetUp {
+        id: id.clone(),
+        recipient: a.clone(),
+        need_xlm: 2 * XLM,
+        charge: CHARGE_NEW,
+    };
     assert!(has(&h, set_up.to_xdr(&h.e, &h.me)));
 
     h.claim(&id);
-    let delivered = Delivered { id: id.clone(), recipient: a.clone(), amount: AMOUNT - CHARGE_NEW };
+    let delivered = Delivered {
+        id: id.clone(),
+        recipient: a.clone(),
+        amount: AMOUNT - CHARGE_NEW,
+    };
     assert!(has(&h, delivered.to_xdr(&h.e, &h.me)));
 
     let b = h.new_g();
     let id2 = h.land_to(&b, AMOUNT6, 5_000_000, 0);
     h.advance(WEEK);
     h.p.refund(&id2);
-    let refunded = Refunded { id: id2, amount: AMOUNT - CHARGE_NEW };
+    let refunded = Refunded {
+        id: id2,
+        amount: AMOUNT - CHARGE_NEW,
+    };
     assert!(has(&h, refunded.to_xdr(&h.e, &h.me)));
 
     h.oracle.set(&PRICE, &h.now());
@@ -322,6 +354,10 @@ fn events_for_the_whole_life_of_a_payment() {
     h.create_account(&seller, 100 * XLM);
     h.trustline(&seller, 0);
     let out = h.refill(&seller, XLM);
-    let refilled = Refilled { from: seller, xlm: XLM, usdc: out };
+    let refilled = Refilled {
+        from: seller,
+        xlm: XLM,
+        usdc: out,
+    };
     assert!(has(&h, refilled.to_xdr(&h.e, &h.me)));
 }

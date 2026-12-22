@@ -39,7 +39,9 @@ impl MockTransmitter {
             AddressPayload::ContractIdHash(BytesN::from_array(&e, &m)),
         );
         let mut a = [0u8; 16];
-        message.slice(148 + 68 + 16..148 + 100).copy_into_slice(&mut a);
+        message
+            .slice(148 + 68 + 16..148 + 100)
+            .copy_into_slice(&mut a);
         let amount = u128::from_be_bytes(a) as i128 * 10;
         let usdc: Address = e.storage().instance().get(&TKey::Usdc).unwrap();
         token::StellarAssetClient::new(&e, &usdc).mint(&to, &amount);
@@ -88,7 +90,10 @@ impl MockMessenger {
     }
 
     pub fn burns(e: Env) -> Vec<Burn> {
-        e.storage().instance().get(&MKey::Calls).unwrap_or(Vec::new(&e))
+        e.storage()
+            .instance()
+            .get(&MKey::Calls)
+            .unwrap_or(Vec::new(&e))
     }
 
     pub fn get_min_fee_amount(e: Env, _burn_token: Address, _amount: i128) -> i128 {
@@ -142,7 +147,9 @@ pub struct MockOracle;
 #[contractimpl]
 impl MockOracle {
     pub fn set(e: Env, price: i128, timestamp: u64) {
-        e.storage().instance().set(&OKey::Price, &PriceData { price, timestamp });
+        e.storage()
+            .instance()
+            .set(&OKey::Price, &PriceData { price, timestamp });
     }
 
     pub fn clear(e: Env) {

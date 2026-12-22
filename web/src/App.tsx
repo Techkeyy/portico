@@ -6,7 +6,11 @@ import { Home } from "./pages/Home";
  * Load a page on demand. After a new release, a tab opened earlier asks for code that is gone.
  * Then reload once, to pick up the new release. The flag stops a loop if the network is the problem.
  */
-export function freshImport<T>(load: () => Promise<T>, store: Pick<Storage, "getItem" | "setItem" | "removeItem"> = sessionStorage, reload = () => location.reload()): Promise<T> {
+export function freshImport<T>(
+  load: () => Promise<T>,
+  store: Pick<Storage, "getItem" | "setItem" | "removeItem"> = sessionStorage,
+  reload = () => location.reload(),
+): Promise<T> {
   return load().then(
     (m) => {
       store.removeItem("portico:reloaded");
@@ -24,10 +28,16 @@ export function freshImport<T>(load: () => Promise<T>, store: Pick<Storage, "get
 // The landing page is the only eager route. The app and payment pages bring viem and the Stellar SDK, so they load on demand.
 const Send = lazy(() => freshImport(() => import("./pages/Send")).then((m) => ({ default: m.Send })));
 const Pay = lazy(() => freshImport(() => import("./pages/Pay")).then((m) => ({ default: m.Pay })));
-const DevStates = import.meta.env.DEV ? lazy(() => import("./pages/DevStates").then((m) => ({ default: m.DevStates }))) : null;
+const DevStates = import.meta.env.DEV
+  ? lazy(() => import("./pages/DevStates").then((m) => ({ default: m.DevStates })))
+  : null;
 
 function Loading() {
-  return <p className="loading" role="status">Loading...</p>;
+  return (
+    <p className="loading" role="status">
+      Loading...
+    </p>
+  );
 }
 
 /** Never a blank page: if a page fails to draw, say so and offer a reload. A payment is on chain, not in this page. */
@@ -41,7 +51,11 @@ class Fallback extends Component<{ children: ReactNode }, { failed: boolean }> {
     return (
       <div className="loading" role="alert">
         <p>This page did not load properly. Any payment you made is safe: it is on the chain, not in this page.</p>
-        <p><button type="button" className="btn" onClick={() => location.reload()}>Reload the page</button></p>
+        <p>
+          <button type="button" className="btn" onClick={() => location.reload()}>
+            Reload the page
+          </button>
+        </p>
       </div>
     );
   }

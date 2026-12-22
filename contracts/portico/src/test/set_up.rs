@@ -179,7 +179,11 @@ fn storage_is_prepaid_past_the_deadline_and_no_further() {
     for (window, secs) in [(600u32, 600u64), (0, 7 * 86400), (30 * 86400, 30 * 86400)] {
         let a = h.new_g();
         let id = h.land_to(&a, 10_000_000, 5_000_000, window);
-        let ttl = h.e.as_contract(&h.me, || h.e.storage().persistent().get_ttl(&Key::Payment(id.clone())));
+        let ttl = h.e.as_contract(&h.me, || {
+            h.e.storage()
+                .persistent()
+                .get_ttl(&Key::Payment(id.clone()))
+        });
         assert_eq!(ttl as u64, (secs + 86400) / 4);
     }
 }

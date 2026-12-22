@@ -22,7 +22,7 @@ const base = (state: TrackStateName, over: Partial<Track> = {}): Track => ({
   txs: null,
   badHook: false,
   reason: null,
-  links: { base: "https://sepolia.basescan.org/tx/" + H(1), stellar: undefined },
+  links: { burn: "https://sepolia.basescan.org/tx/" + H(1) },
   ...over,
 });
 
@@ -36,10 +36,16 @@ const FIXTURES: [string, Track][] = [
   ["waiting, dusk (9 hours left)", base("waiting", { deadline: NOW + 9 * 3600 })],
   ["delivered", base("delivered")],
   ["refundable (window over)", base("refundable", { deadline: NOW - 3600 })],
-  ["refundable (no recipient)", base("refundable", { recipient: null, charge: 0n, receives: 50_000_000n, deadline: NOW + 86400 })],
+  [
+    "refundable (no recipient)",
+    base("refundable", { recipient: null, charge: 0n, receives: 50_000_000n, deadline: NOW + 86400 }),
+  ],
   ["refunding", base("refunding", { deadline: NOW - 7200, refundTx: H(3) })],
   ["refunded", base("refunded", { deadline: NOW - 7200, refundTx: H(3), receives: 46_100_000n })],
-  ["bad hook data", base("refundable", { recipient: null, badHook: true, charge: 0n, receives: 50_000_000n, deadline: null })],
+  [
+    "bad hook data",
+    base("refundable", { recipient: null, badHook: true, charge: 0n, receives: 50_000_000n, deadline: null }),
+  ],
   ["failed", base("failed", { ...none, reason: "The payment transaction on Base Sepolia failed. No money moved." })],
   ["unknown", base("unknown", { reason: "Could not reach the network just now. Showing the last known details." })],
 ];
@@ -57,7 +63,19 @@ export function DevStates() {
           {FIXTURES.map(([name, t]) => (
             <section key={name} className="devstate" aria-label={name}>
               <h2 className="devname">{name}</h2>
-              <PayView t={t} now={NOW} mine={false} msg={null} busy={false} wallets={null} onPracticeClaim={noop} onOpenWallets={noop} onWalletClaim={noop} onRefund={noop} fixture={name} />
+              <PayView
+                t={t}
+                now={NOW}
+                mine={false}
+                msg={null}
+                busy={false}
+                wallets={null}
+                onPracticeClaim={noop}
+                onOpenWallets={noop}
+                onWalletClaim={noop}
+                onRefund={noop}
+                fixture={name}
+              />
             </section>
           ))}
         </div>

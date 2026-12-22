@@ -18,7 +18,12 @@ export const CONTRACT_ERRORS: Record<number, string> = {
 export function explainError(e: unknown): string {
   // Wallets often throw a plain object like {code, message, data}, not an Error.
   const said = (e as { message?: unknown } | null)?.message;
-  const raw = typeof said === "string" && said ? said : typeof e === "string" ? e : (JSON.stringify(e) ?? "Something went wrong.");
+  const raw =
+    typeof said === "string" && said
+      ? said
+      : typeof e === "string"
+        ? e
+        : (JSON.stringify(e) ?? "Something went wrong.");
   const m = raw.toLowerCase();
   const code = /error\(contract, #(\d+)\)/i.exec(raw);
   if (code) return CONTRACT_ERRORS[Number(code[1])] ?? `Portico refused this (contract error ${code[1]}).`;
@@ -26,7 +31,12 @@ export function explainError(e: unknown): string {
     return "The network fee your wallet offered was a little too low, so nothing was sent. Try again.";
   if (m.includes("controller is locked") || m.includes("wallet is locked"))
     return "Your wallet is locked. Open it, unlock it, then try again.";
-  if (m.includes("user declined") || m.includes("user rejected") || m.includes("rejected the request") || m.includes("denied"))
+  if (
+    m.includes("user declined") ||
+    m.includes("user rejected") ||
+    m.includes("rejected the request") ||
+    m.includes("denied")
+  )
     return "The signature was cancelled. Nothing was sent.";
   if (m.includes("account not found") || m.includes("does not exist") || m.includes("status code 404"))
     return "This Stellar account does not exist yet. It is created when the payment lands.";

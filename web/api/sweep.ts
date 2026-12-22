@@ -1,19 +1,21 @@
 // GET with CRON_SECRET, once a day: land payments nobody has landed, and send back the ones nobody claimed in time.
 // Finds them from the burn events that name our contract, on every chain Portico takes payments from.
-import { Keypair } from "@stellar/stellar-sdk";
 import { MIN_RELAY, PORTICO, SOURCES, portico, type Source } from "../src/lib/config.js";
+import { networkNow } from "../src/lib/clock.js";
 import { addressToRaw, bytesToHex } from "../src/lib/hook.js";
-import { logsClient } from "../src/lib/base.js";
+import { logsClient } from "../src/lib/evm.js";
 import { fetchIris } from "../src/lib/iris.js";
-import { keypairSigner, land, readPayment } from "../src/lib/stellar.js";
+import { land, readPayment } from "../src/lib/stellar.js";
 import { parseAbiItem } from "viem";
 import { refundLeg } from "../src/lib/refunds.js";
 import { checkMessage, tooSmall } from "./land.js";
 import { refundable, sendBack } from "./refund.js";
-import { bad, env, json } from "./_http.js";
+import { bad, json, stellarRelayer } from "./_http.js";
 
 const DAYS = 33; // the longest claim window is 30 days
-const BUDGET_MS = 140_000; // from the start of the run, scans included. One refund can take about 150 s more, so this stays under the 300 s limit. The next run continues
+// From the start of the run, scans included. One refund can take about 150 s more, so this stays under
+// Vercel's 300 s limit. The next run continues where this one stopped.
+const BUDGET_MS = 140_000;
 
 /** Pure: is the Authorization header the cron secret? Constant shape check, no secret in logs. */
 export function authorized(header: string | null, secret: string | undefined): boolean {
@@ -24,11 +26,14 @@ export function authorized(header: string | null, secret: string | undefined): b
 export function ranges(head: bigint, s: Pick<Source, "logChunk" | "blockSecs">, days = DAYS): [bigint, bigint][] {
   const blocks = BigInt(Math.ceil((days * 86400) / s.blockSecs));
   const out: [bigint, bigint][] = [];
-  for (let from = head > blocks ? head - blocks : 0n; from <= head; from += s.logChunk) out.push([from, from + s.logChunk - 1n > head ? head : from + s.logChunk - 1n]);
+  for (let from = head > blocks ? head - blocks : 0n; from <= head; from += s.logChunk)
+    out.push([from, from + s.logChunk - 1n > head ? head : from + s.logChunk - 1n]);
   return out;
 }
 
-const event = parseAbiItem("event DepositForBurn(address indexed burnToken, uint256 amount, address indexed depositor, bytes32 mintRecipient, uint32 destinationDomain, bytes32 destinationTokenMessenger, bytes32 destinationCaller, uint256 maxFee, uint32 indexed minFinalityThreshold, bytes hookData)");
+const event = parseAbiItem(
+  "event DepositForBurn(address indexed burnToken, uint256 amount, address indexed depositor, bytes32 mintRecipient, uint32 destinationDomain, bytes32 destinationTokenMessenger, bytes32 destinationCaller, uint256 maxFee, uint32 indexed minFinalityThreshold, bytes hookData)",
+);
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -57,9 +62,18 @@ async function scanChain(s: Source, me: string): Promise<{ found: Found[]; faile
     for (let r = todo.shift(); r !== undefined; r = todo.shift()) {
       const [from, to] = r;
       // A range that still fails is counted and skipped: what the other ranges found is kept.
-      const logs = await withRetry(() => c.getLogs({ address: s.tokenMessenger, event, fromBlock: from, toBlock: to })).catch(() => (failed++, []));
+      const logs = await withRetry(() =>
+        c.getLogs({ address: s.tokenMessenger, event, fromBlock: from, toBlock: to }),
+      ).catch(() => (failed++, []));
       // Newest first across chains: estimate the age from the block distance.
-      for (const l of logs) if (l.args.mintRecipient?.toLowerCase() === me) found.push({ hash: l.transactionHash, block: l.blockNumber, at: Number(head - l.blockNumber) * s.blockSecs, source: s });
+      for (const l of logs)
+        if (l.args.mintRecipient?.toLowerCase() === me)
+          found.push({
+            hash: l.transactionHash,
+            block: l.blockNumber,
+            at: Number(head - l.blockNumber) * s.blockSecs,
+            source: s,
+          });
     }
   };
   await Promise.all(Array.from({ length: s.logWorkers }, work));
@@ -81,7 +95,7 @@ export async function GET(req: Request): Promise<Response> {
   });
   const burns = scans.flatMap((r) => (r.status === "fulfilled" ? r.value.found : []));
   burns.sort((x, y) => x.at - y.at); // newest first
-  const relayer = keypairSigner(Keypair.fromSecret(env("RELAYER_STELLAR_SECRET")));
+  const relayer = stellarRelayer();
   const landed: string[] = [];
   const returned: string[] = [];
   const skipped: string[] = [];
@@ -101,7 +115,7 @@ export async function GET(req: Request): Promise<Response> {
         continue;
       }
       if (p.amount < MIN_RELAY) continue; // too small for the relayer to carry
-      const can = refundable(p, Math.floor(Date.now() / 1000));
+      const can = refundable(p, networkNow());
       // "done" means Stellar released it. Make sure the sender's chain minted it too, while the event is still there to find.
       const unfinished = can === "done" && (await refundLeg(iris.nonce, p)).minted === "no";
       if (can !== "yes" && !unfinished) continue;

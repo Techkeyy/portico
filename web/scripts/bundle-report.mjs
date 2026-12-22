@@ -9,14 +9,16 @@ const plugin = {
     for (const c of Object.values(bundle)) {
       if (c.type !== "chunk") continue;
       for (const id of Object.keys(c.modules)) {
-        const m = /node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(id.replace(/\\/g, "/").split("node_modules/").slice(-2).join("node_modules/"));
+        const m = /node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(
+          id.replace(/\\/g, "/").split("node_modules/").slice(-2).join("node_modules/"),
+        );
         if (!m) continue;
         (seen.get(m[1]) ?? seen.set(m[1], new Set()).get(m[1])).add(`${c.fileName} (${c.isEntry ? "entry" : "lazy"})`);
       }
     }
   },
 };
-await build({ logLevel: "silent", plugins: [plugin], build: { outDir: ".bundle-report", emptyOutDir: true, write: true } });
+await build({ logLevel: "silent", plugins: [plugin], build: { write: false } });
 
 let flagged = [];
 try {

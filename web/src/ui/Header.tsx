@@ -47,7 +47,17 @@ export function Header({ home = false }: { home?: boolean }) {
   return (
     <header className="top" ref={ref}>
       <div className="wrap bar">
-        <a className="brand" href="/" aria-label="Portico home" onClick={(e) => { if (home) { e.preventDefault(); scrollTo({ top: 0, behavior: "smooth" }); } }}>
+        <a
+          className="brand"
+          href="/"
+          aria-label="Portico home"
+          onClick={(e) => {
+            if (home) {
+              e.preventDefault();
+              scrollTo({ top: 0, behavior: "smooth" });
+            }
+          }}
+        >
           <Mark />
           <span>Portico</span>
         </a>
@@ -55,7 +65,9 @@ export function Header({ home = false }: { home?: boolean }) {
           <a href={h("how")}>How it works</a>
           <a href={h("proof")}>Proof</a>
           <a href={h("questions")}>Questions</a>
-          <a href={REPO} target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a href={REPO} target="_blank" rel="noopener noreferrer">
+            GitHub
+          </a>
         </nav>
         <details className="menu">
           <summary aria-label="Menu">Menu</summary>
@@ -63,10 +75,14 @@ export function Header({ home = false }: { home?: boolean }) {
             <a href={h("how")}>How it works</a>
             <a href={h("proof")}>Proof</a>
             <a href={h("questions")}>Questions</a>
-            <a href={REPO} target="_blank" rel="noopener noreferrer">GitHub</a>
+            <a href={REPO} target="_blank" rel="noopener noreferrer">
+              GitHub
+            </a>
           </div>
         </details>
-        <Link to="/app" className="btn primary sm" aria-label="Send a payment">Send <span className="wide">a payment</span></Link>
+        <Link to="/app" className="btn primary sm" aria-label="Send a payment">
+          Send <span className="wide">a payment</span>
+        </Link>
       </div>
       <div className="horizon" aria-hidden="true">
         <i className="sun" />

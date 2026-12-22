@@ -8,7 +8,13 @@ import { makeMessage } from "./helpers";
 
 const ME = addressToRaw(PORTICO).raw;
 const G = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
-const hook = encodeHook({ kind: 0, recipient: addressToRaw(G).raw, refund: new Uint8Array(32), maxCharge: 5_0000000n, window: 0 });
+const hook = encodeHook({
+  kind: 0,
+  recipient: addressToRaw(G).raw,
+  refund: new Uint8Array(32),
+  maxCharge: 5_0000000n,
+  window: 0,
+});
 const goodMsg = makeMessage({ mintRecipient: ME, destCaller: ME, hook, nonce: 7, amount: 2_000000n, fee: 260n });
 const hash = "0x" + "11".repeat(32);
 const NOW = 1_000_000;
@@ -20,7 +26,14 @@ const none: IrisResult = { status: "none" };
 const okBase = { kind: "ok" as const, message: goodMsg, blockTime: NOW - 100 };
 
 const pay = (over: Partial<Payment> = {}): Payment => ({
-  to: G, amount: 1_9000000n, charge: 500000n, maxCharge: 5_0000000n, origin: { kind: "cctp", domain: 6, refundTo: "0x" + "00".repeat(12) + "ee".repeat(20) }, deadline: NOW + 5000, status: "Waiting", ...over,
+  to: G,
+  amount: 1_9000000n,
+  charge: 500000n,
+  maxCharge: 5_0000000n,
+  origin: { kind: "cctp", domain: 6, refundTo: "0x" + "00".repeat(12) + "ee".repeat(20) },
+  deadline: NOW + 5000,
+  status: "Waiting",
+  ...over,
 });
 const f = (o: Partial<Facts>): Facts => ({ hash, now: NOW, base: okBase, iris: complete, payment: null, ...o });
 
@@ -69,7 +82,9 @@ describe("derive", () => {
     expect(t.refundTx).toBe("ab");
   });
   it("a refund to a Stellar sender needs no Base mint", () => {
-    expect(derive(f({ payment: pay({ status: "Refunded", origin: { kind: "stellar", from: G } }) })).state).toBe("refunded");
+    expect(derive(f({ payment: pay({ status: "Refunded", origin: { kind: "stellar", from: G } }) })).state).toBe(
+      "refunded",
+    );
   });
   it("failed: Base transaction reverted", () => {
     const t = derive(f({ source: BASE, base: { kind: "reverted" }, iris: none }));

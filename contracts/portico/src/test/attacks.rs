@@ -24,7 +24,10 @@ fn auth_is_really_enforced_in_these_tests() {
     h.mint(&from, AMOUNT);
     let to = h.new_g();
     // send without the sender's signature fails
-    assert!(h.p.try_send(&from, &to, &AMOUNT, &0, &0, &h.relayer).is_err());
+    assert!(h
+        .p
+        .try_send(&from, &to, &AMOUNT, &0, &0, &h.relayer)
+        .is_err());
     assert_eq!(h.usdc_of(&from), AMOUNT);
 }
 
@@ -33,7 +36,7 @@ fn claim_by_a_non_recipient_fails() {
     let mut h = world();
     let a = h.new_g();
     let id = h.land_to(&a, AMOUNT6, 5_000_000, 0);
-    // A custom-account contract stands in for the thief; only it signs.
+    // Only the thief signs.
     let thief = Address::generate(&h.e);
     // The claim must still need the recipient.
     h.e.mock_auths(&[MockAuth {
@@ -68,12 +71,20 @@ fn claim_needs_only_the_recipients_one_signature() {
     assert_eq!(who, &a);
     assert_eq!(
         inv.function,
-        AuthorizedFunction::Contract((h.me.clone(), Symbol::new(&h.e, "claim"), (id.clone(),).into_val(&h.e)))
+        AuthorizedFunction::Contract((
+            h.me.clone(),
+            Symbol::new(&h.e, "claim"),
+            (id.clone(),).into_val(&h.e)
+        ))
     );
     assert_eq!(inv.sub_invocations.len(), 1);
     assert_eq!(
         inv.sub_invocations[0].function,
-        AuthorizedFunction::Contract((h.usdc.clone(), Symbol::new(&h.e, "trust"), (a.clone(),).into_val(&h.e)))
+        AuthorizedFunction::Contract((
+            h.usdc.clone(),
+            Symbol::new(&h.e, "trust"),
+            (a.clone(),).into_val(&h.e)
+        ))
     );
     h.enforce();
     assert_eq!(h.usdc_of(&a), AMOUNT - CHARGE);
@@ -135,7 +146,14 @@ fn landing_the_same_message_twice_fails() {
     let mut h = world();
     let a = h.new_g();
     let hk = hook(0, raw(&a), [0; 32], 5_000_000, 0);
-    let m = Msg { nonce: 9, domain: 6, sender: SENDER, amount6: AMOUNT6, hook: hk }.build(&h);
+    let m = Msg {
+        nonce: 9,
+        domain: 6,
+        sender: SENDER,
+        amount6: AMOUNT6,
+        hook: hk,
+    }
+    .build(&h);
     h.land(&m);
     let before = h.usdc_of(&h.me);
     assert!(h.p.try_land(&m, &Bytes::new(&h.e), &h.relayer).is_err());
@@ -179,7 +197,10 @@ fn refill_above_till_fails() {
     h.trustline(&seller, 0);
     h.e.mock_all_auths();
     // 2.1 XLM at the marked-up price is exactly the till; a stroop more is too much.
-    assert_err(h.p.try_refill(&seller, &(21_000_000 + 10)), Error::TillTooSmall);
+    assert_err(
+        h.p.try_refill(&seller, &(21_000_000 + 10)),
+        Error::TillTooSmall,
+    );
     assert_err(h.p.try_refill(&seller, &0), Error::BadAmount);
     assert_err(h.p.try_refill(&seller, &-5), Error::BadAmount);
     // a stale price blocks it too
@@ -199,10 +220,22 @@ fn recipient_cannot_be_portico_or_usdc() {
     let from = Address::generate(&h.e);
     h.mint(&from, 2 * AMOUNT);
     h.e.mock_all_auths();
-    assert_err(h.p.try_send(&from, &h.me, &AMOUNT, &0, &0, &h.relayer), Error::BadRecipient);
-    assert_err(h.p.try_send(&from, &h.usdc, &AMOUNT, &0, &0, &h.relayer), Error::BadRecipient);
-    assert_err(h.p.try_send(&from, &from, &0, &0, &0, &h.relayer), Error::BadAmount);
-    assert_err(h.p.try_send(&from, &from, &AMOUNT, &-1, &0, &h.relayer), Error::BadAmount);
+    assert_err(
+        h.p.try_send(&from, &h.me, &AMOUNT, &0, &0, &h.relayer),
+        Error::BadRecipient,
+    );
+    assert_err(
+        h.p.try_send(&from, &h.usdc, &AMOUNT, &0, &0, &h.relayer),
+        Error::BadRecipient,
+    );
+    assert_err(
+        h.p.try_send(&from, &from, &0, &0, &0, &h.relayer),
+        Error::BadAmount,
+    );
+    assert_err(
+        h.p.try_send(&from, &from, &AMOUNT, &-1, &0, &h.relayer),
+        Error::BadAmount,
+    );
     assert_eq!(h.usdc_of(&from), 2 * AMOUNT);
 }
 
@@ -232,10 +265,21 @@ fn a_stranger_cannot_send_with_someone_elses_usdc() {
         invoke: &MockAuthInvoke {
             contract: &h.me,
             fn_name: "send",
-            args: (victim.clone(), to.clone(), AMOUNT, 0i128, 0u32, h.relayer.clone()).into_val(&h.e),
+            args: (
+                victim.clone(),
+                to.clone(),
+                AMOUNT,
+                0i128,
+                0u32,
+                h.relayer.clone(),
+            )
+                .into_val(&h.e),
             sub_invokes: &[],
         },
     }]);
-    assert!(h.p.try_send(&victim, &to, &AMOUNT, &0, &0, &h.relayer).is_err());
+    assert!(h
+        .p
+        .try_send(&victim, &to, &AMOUNT, &0, &0, &h.relayer)
+        .is_err());
     assert_eq!(h.usdc_of(&victim), AMOUNT);
 }

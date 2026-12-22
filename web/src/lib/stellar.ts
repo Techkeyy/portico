@@ -2,17 +2,18 @@
 import {
   Account,
   Address,
-  Asset,
   Contract,
   Horizon,
   Keypair,
-  TransactionBuilder,
   nativeToScVal,
   rpc,
   scValToNative,
+  StrKey,
+  TransactionBuilder,
   xdr,
 } from "@stellar/stellar-sdk";
 import { EXPLORER_STELLAR, HORIZON, NETWORK_PASSPHRASE, PORTICO, SOROBAN_RPC, USDC_ISSUER, portico } from "./config.js";
+import { networkNow, setNetworkTime } from "./clock.js";
 import { bytesToHex, hexToBytes } from "./hook.js";
 
 export const server = () => new rpc.Server(SOROBAN_RPC);
@@ -75,21 +76,27 @@ export type Payment = {
   status: Status;
 };
 
-const tag = (v: unknown): string => (Array.isArray(v) ? String(v[0]) : typeof v === "string" ? v : String((v as { tag?: string })?.tag ?? v));
+const tag = (v: unknown): string =>
+  Array.isArray(v) ? String(v[0]) : typeof v === "string" ? v : String((v as { tag?: string })?.tag ?? v);
 
 /** Decode the contract's native-decoded Payment struct. Returns null for "no such payment". */
 export function parsePayment(n: unknown): Payment | null {
   if (n == null) return null;
   const o = n as Record<string, unknown>;
   const status = tag(o.status) as Status;
-  if (status !== "Waiting" && status !== "Delivered" && status !== "Refunded") throw new Error("Unknown payment status");
+  if (status !== "Waiting" && status !== "Delivered" && status !== "Refunded")
+    throw new Error("Unknown payment status");
   const originRaw = o.origin;
   const ot = tag(originRaw);
   let origin: Origin;
   if (ot === "Cctp") {
     const vals = Array.isArray(originRaw) ? originRaw.slice(1) : ((originRaw as { values: unknown[] }).values ?? []);
     const refund = vals[1];
-    origin = { kind: "cctp", domain: Number(vals[0]), refundTo: bytesToHex(refund instanceof Uint8Array ? refund : new Uint8Array(refund as ArrayLike<number>)) };
+    origin = {
+      kind: "cctp",
+      domain: Number(vals[0]),
+      refundTo: bytesToHex(refund instanceof Uint8Array ? refund : new Uint8Array(refund as ArrayLike<number>)),
+    };
   } else if (ot === "Stellar") {
     const vals = Array.isArray(originRaw) ? originRaw.slice(1) : ((originRaw as { values: unknown[] }).values ?? []);
     origin = { kind: "stellar", from: String(vals[0]) };
@@ -105,11 +112,28 @@ export function parsePayment(n: unknown): Payment | null {
   };
 }
 
-export async function readPayment(id: string): Promise<Payment | null> {
-  return parsePayment(await view(need(), "payment", bytes32(assertId(id))));
+/** Learn the network's time. A failure is not an error: the device clock is used until the next try. */
+async function syncClock(): Promise<void> {
+  const l = await server()
+    .getLatestLedger()
+    .catch(() => null);
+  if (l) setNetworkTime(Number(l.closeTime));
 }
 
-export type Quote = { needXlm: bigint; charge: bigint; receive: bigint; price: bigint; priceTime: number; canSetUp: boolean };
+/** Also sets the clock, because a payment's deadline is compared with it. */
+export async function readPayment(id: string): Promise<Payment | null> {
+  const [raw] = await Promise.all([view(need(), "payment", bytes32(assertId(id))), syncClock()]);
+  return parsePayment(raw);
+}
+
+export type Quote = {
+  needXlm: bigint;
+  charge: bigint;
+  receive: bigint;
+  price: bigint;
+  priceTime: number;
+  canSetUp: boolean;
+};
 
 export function parseQuote(n: unknown): Quote {
   const o = n as Record<string, unknown>;
@@ -121,6 +145,16 @@ export function parseQuote(n: unknown): Quote {
     priceTime: Number(o.price_time),
     canSetUp: Boolean(o.can_set_up),
   };
+}
+
+/** Why a quote says no setup would happen. `ok`: it would. `not_needed`: the account already has its XLM. */
+export type SetupState = "ok" | "not_needed" | "too_small" | "unavailable";
+
+/** Pure. `unavailable` is on Portico's side: no fresh XLM price, or too little XLM left to open accounts. */
+export function setupState(q: Pick<Quote, "needXlm" | "charge" | "canSetUp">, amount: bigint): SetupState {
+  if (q.canSetUp) return "ok";
+  if (q.needXlm === 0n) return "not_needed";
+  return q.charge > 0n && q.charge >= amount ? "too_small" : "unavailable";
 }
 
 export async function readQuote(to: string, amount: bigint): Promise<Quote> {
@@ -138,17 +172,20 @@ export type AddressStatus = "invalid" | "missing" | "no_usdc" | "ready" | "contr
 
 /** Circle's USDC issuer. Its contract id must equal USDC_CONTRACT (checked in tests, for both networks). */
 export { USDC_ISSUER };
-export const usdcAsset = () => new Asset("USDC", USDC_ISSUER);
 
-export function classify(address: string, account: { balances: { asset_type: string; asset_code?: string; asset_issuer?: string }[] } | null): AddressStatus {
+export function classify(
+  address: string,
+  account: { balances: { asset_type: string; asset_code?: string; asset_issuer?: string }[] } | null,
+): AddressStatus {
   if (account === null) return "missing";
   const ok = account.balances.some((b) => b.asset_code === "USDC" && b.asset_issuer === USDC_ISSUER);
   return ok ? "ready" : "no_usdc";
 }
 
 export async function addressStatus(address: string): Promise<AddressStatus> {
-  if (address.startsWith("C") && /^C[A-Z2-7]{55}$/.test(address)) return "contract";
-  if (!/^G[A-Z2-7]{55}$/.test(address)) return "invalid";
+  // StrKey checks the checksum too, so one mistyped letter is caught here.
+  if (StrKey.isValidContract(address)) return "contract";
+  if (!StrKey.isValidEd25519PublicKey(address)) return "invalid";
   try {
     return classify(address, await horizon().loadAccount(address));
   } catch (e) {
@@ -162,7 +199,9 @@ export async function addressStatus(address: string): Promise<AddressStatus> {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** True when Stellar refused a send because the sequence number was stale (two requests shared one account). */
-export function isBadSeq(errorResult: { toXDR: (f: "base64") => string; result?: () => { switch: () => { name: string } } } | undefined): boolean {
+export function isBadSeq(
+  errorResult: { toXDR: (f: "base64") => string; result?: () => { switch: () => { name: string } } } | undefined,
+): boolean {
   if (!errorResult) return false;
   try {
     return errorResult.result!().switch().name === "txBadSeq";
@@ -179,8 +218,12 @@ async function submit(signer: Signer, op: xdr.Operation): Promise<{ hash: string
   const s = server();
   let badSeqRetried = false;
   for (let attempt = 0; attempt < 4; attempt++) {
-    const acct = await s.getAccount(signer.publicKey); // fresh sequence on every attempt
-    let tx = new TransactionBuilder(acct, { fee: "10000", networkPassphrase: NETWORK_PASSPHRASE }).addOperation(op).setTimeout(120).build();
+    // A fresh sequence number and the network's own time on every attempt.
+    const [acct] = await Promise.all([s.getAccount(signer.publicKey), syncClock()]);
+    let tx = new TransactionBuilder(acct, { fee: "10000", networkPassphrase: NETWORK_PASSPHRASE })
+      .addOperation(op)
+      .setTimebounds(0, networkNow() + 120)
+      .build();
     tx = await s.prepareTransaction(tx);
     const signed = TransactionBuilder.fromXDR(await signer.sign(tx.toXDR()), NETWORK_PASSPHRASE);
     const sent = await s.sendTransaction(signed);
@@ -239,9 +282,6 @@ const call = (fn: string, ...args: xdr.ScVal[]) => new Contract(need()).call(fn,
 
 /** The one signature: the recipient is the source, the contract opens the line and delivers. */
 export const claim = (id: string, signer: Signer) => submit(signer, call("claim", bytes32(assertId(id))));
-
-/** No signature from the recipient. Anyone can call it once the recipient can hold USDC. */
-export const deliver = (id: string, signer: Signer) => submit(signer, call("deliver", bytes32(assertId(id))));
 
 export const refund = (id: string, signer: Signer) => submit(signer, call("refund", bytes32(assertId(id))));
 

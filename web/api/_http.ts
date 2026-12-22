@@ -1,10 +1,15 @@
 // Small helpers shared by the endpoints. Web standard Request/Response, as Vercel's Node runtime supports.
+import { Keypair } from "@stellar/stellar-sdk";
+import { keypairSigner } from "../src/lib/stellar.js";
 
 export const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body, (_k, v) => (typeof v === "bigint" ? v.toString() : v)), {
-    status,
-    headers: { "content-type": "application/json", "cache-control": "no-store" },
-  });
+  new Response(
+    JSON.stringify(body, (_k, v) => (typeof v === "bigint" ? v.toString() : v)),
+    {
+      status,
+      headers: { "content-type": "application/json", "cache-control": "no-store" },
+    },
+  );
 
 export const bad = (message: string, status = 400) => json({ error: message }, status);
 
@@ -31,6 +36,9 @@ export function env(name: string): string {
   if (!v) throw new Error(`${name} is not configured`);
   return v;
 }
+
+/** The key that submits landings and refunds on Stellar. */
+export const stellarRelayer = () => keypairSigner(Keypair.fromSecret(env("RELAYER_STELLAR_SECRET")));
 
 /** Best effort, in memory: per-key hits inside a rolling window. Resets on a cold start. */
 export function limiter(max: number, windowMs: number) {

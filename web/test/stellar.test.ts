@@ -1,12 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { Asset, Networks } from "@stellar/stellar-sdk";
 import { USDC_CONTRACT, checkSettings, pickNetwork, profile } from "../src/lib/config";
-import { USDC_ISSUER, assertId, classify, parsePayment, parseQuote } from "../src/lib/stellar";
-import { explainError } from "../src/lib/errors";
-import { messageFromLogs } from "../src/lib/base";
+import {
+  USDC_ISSUER,
+  addressStatus,
+  assertId,
+  classify,
+  isBadSeq,
+  parsePayment,
+  parseQuote,
+  setupState,
+} from "../src/lib/stellar";
+import { CONTRACT_ERRORS, explainError } from "../src/lib/errors";
+import { clockOffset, networkNow, setNetworkTime } from "../src/lib/clock";
+import { messageFromLogs } from "../src/lib/evm";
 import { parsePath } from "../src/router";
-import { CONTRACT_ERRORS } from "../src/lib/errors";
-import { isBadSeq } from "../src/lib/stellar";
 import { practiceKey } from "../src/lib/practice";
 
 describe("stellar helpers", () => {
@@ -16,33 +24,61 @@ describe("stellar helpers", () => {
   it("classifies addresses by Horizon account", () => {
     expect(classify("G", null)).toBe("missing");
     expect(classify("G", { balances: [{ asset_type: "native" }] })).toBe("no_usdc");
-    expect(classify("G", { balances: [{ asset_type: "native" }, { asset_type: "credit_alphanum4", asset_code: "USDC", asset_issuer: USDC_ISSUER }] })).toBe("ready");
-    expect(classify("G", { balances: [{ asset_type: "credit_alphanum4", asset_code: "USDC", asset_issuer: "GOTHER" }] })).toBe("no_usdc");
+    expect(
+      classify("G", {
+        balances: [
+          { asset_type: "native" },
+          { asset_type: "credit_alphanum4", asset_code: "USDC", asset_issuer: USDC_ISSUER },
+        ],
+      }),
+    ).toBe("ready");
+    expect(
+      classify("G", { balances: [{ asset_type: "credit_alphanum4", asset_code: "USDC", asset_issuer: "GOTHER" }] }),
+    ).toBe("no_usdc");
   });
   it("validates payment ids", () => {
     expect(assertId("0x" + "AB".repeat(32))).toBe("0x" + "ab".repeat(32));
     expect(() => assertId("0x12")).toThrow();
   });
-  const raw = (status: unknown, origin: unknown, to: unknown = "GABC") => ({ to, amount: 5n, charge: 1n, max_charge: 3n, origin, deadline: 1000n, status });
+  const raw = (status: unknown, origin: unknown, to: unknown = "GABC") => ({
+    to,
+    amount: 5n,
+    charge: 1n,
+    max_charge: 3n,
+    origin,
+    deadline: 1000n,
+    status,
+  });
   it("parses payments as the SDK decodes them", () => {
     const refund = new Uint8Array(32).fill(1);
     const p = parsePayment(raw(["Waiting"], ["Cctp", 6, refund]))!;
     expect(p).toMatchObject({ to: "GABC", amount: 5n, charge: 1n, maxCharge: 3n, deadline: 1000, status: "Waiting" });
     expect(p.origin).toMatchObject({ kind: "cctp", domain: 6 });
-    expect(parsePayment(raw("Delivered", ["Stellar", "GSENDER"]))!.origin).toEqual({ kind: "stellar", from: "GSENDER" });
+    expect(parsePayment(raw("Delivered", ["Stellar", "GSENDER"]))!.origin).toEqual({
+      kind: "stellar",
+      from: "GSENDER",
+    });
     expect(parsePayment(raw({ tag: "Refunded" }, { tag: "Cctp", values: [6, refund] }, null))!.to).toBeNull();
     expect(parsePayment(null)).toBeNull();
     expect(() => parsePayment(raw("Weird", ["Stellar", "G"]))).toThrow();
   });
   it("parses quotes", () => {
-    expect(parseQuote({ need_xlm: 20000000n, charge: 5n, receive: 9n, price: 1n, price_time: 7, can_set_up: true })).toEqual({ needXlm: 20000000n, charge: 5n, receive: 9n, price: 1n, priceTime: 7, canSetUp: true });
+    expect(
+      parseQuote({ need_xlm: 20000000n, charge: 5n, receive: 9n, price: 1n, price_time: 7, can_set_up: true }),
+    ).toEqual({ needXlm: 20000000n, charge: 5n, receive: 9n, price: 1n, priceTime: 7, canSetUp: true });
   });
   it("explains errors in plain sentences", () => {
     expect(explainError(new Error("User declined access"))).toMatch(/cancelled/);
     expect(explainError(new Error("HostError: Error(Contract, #7)"))).toMatch(/no recipient/);
     expect(explainError(new Error("Error(Contract, #8)"))).toMatch(/window is still open/);
     expect(explainError(new Error("Error(Contract, #99)"))).toMatch(/contract error 99/);
-    expect(explainError({ code: -32603, message: "KeyringController - The operation cannot be completed while the controller is locked.", data: {} })).toMatch(/wallet is locked/);
+    expect(
+      explainError({
+        code: -32603,
+        message: "KeyringController - The operation cannot be completed while the controller is locked.",
+        data: {},
+      }),
+    ).toMatch(/wallet is locked/);
     expect(explainError({ code: 4001, message: "User rejected the request." })).toMatch(/cancelled/);
     expect(explainError(new Error("Failed to fetch"))).toMatch(/Network/);
     expect(explainError(new Error("Account not found: G..."))).toMatch(/does not exist yet/);
@@ -60,7 +96,9 @@ describe("stellar helpers", () => {
   });
   it("finds the CCTP message in Base logs and ignores other logs", () => {
     expect(messageFromLogs([])).toBeNull();
-    expect(messageFromLogs([{ address: "0x0000000000000000000000000000000000000001", data: "0x", topics: [] }])).toBeNull();
+    expect(
+      messageFromLogs([{ address: "0x0000000000000000000000000000000000000001", data: "0x", topics: [] }]),
+    ).toBeNull();
   });
   it("routes", () => {
     expect(parsePath("/")).toEqual({ path: "/", hash: null });
@@ -70,7 +108,11 @@ describe("stellar helpers", () => {
   });
   it("keeps the practice key stable and survives a corrupt value", () => {
     const m = new Map<string, string>();
-    const store = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
+    const store = {
+      getItem: (k: string) => m.get(k) ?? null,
+      setItem: (k: string, v: string) => void m.set(k, v),
+      removeItem: (k: string) => void m.delete(k),
+    };
     const a = practiceKey(store).publicKey();
     expect(practiceKey(store).publicKey()).toBe(a);
     m.set("portico:practice-key", "garbage");
@@ -95,5 +137,38 @@ describe("network choice", () => {
     for (const k of Object.keys(t) as (keyof typeof t)[]) expect(m[k], k).not.toBe(t[k]);
     expect(new Asset("USDC", m.usdcIssuer).contractId(Networks.PUBLIC)).toBe(m.usdcContract);
     expect(m.passphrase).toBe(Networks.PUBLIC);
+  });
+});
+
+describe("what a quote means", () => {
+  const q = (needXlm: bigint, charge: bigint, canSetUp: boolean) => ({ needXlm, charge, canSetUp });
+  it("tells a small payment from trouble on Portico's side", () => {
+    expect(setupState(q(20_000_000n, 2_800_000n, true), 50_000_000n)).toBe("ok");
+    expect(setupState(q(0n, 0n, false), 50_000_000n)).toBe("not_needed"); // has its XLM, only lacks the USDC line
+    expect(setupState(q(20_000_000n, 2_800_000n, false), 1_000_000n)).toBe("too_small");
+    expect(setupState(q(20_000_000n, 2_800_000n, false), 2_800_000n)).toBe("too_small"); // nothing would be left
+    expect(setupState(q(20_000_000n, 2_800_000n, false), 50_000_000n)).toBe("unavailable"); // out of XLM
+    expect(setupState(q(20_000_000n, 0n, false), 50_000_000n)).toBe("unavailable"); // no fresh price
+  });
+  it("catches a mistyped address before asking the network", async () => {
+    const g = USDC_ISSUER;
+    expect(await addressStatus(g.slice(0, -1) + (g.endsWith("A") ? "B" : "A"))).toBe("invalid");
+    expect(await addressStatus(USDC_CONTRACT)).toBe("contract");
+    expect(await addressStatus("hello")).toBe("invalid");
+  });
+});
+
+describe("the network's clock", () => {
+  it("corrects a device clock that is hours wrong and ignores a few seconds", () => {
+    expect(clockOffset(20_000, 1_000)).toBe(19_000);
+    expect(clockOffset(1_000, 20_000)).toBe(-19_000);
+    expect(clockOffset(1_000, 1_006)).toBe(0);
+    const real = Math.floor(Date.now() / 1000) + 5 * 3600;
+    setNetworkTime(real);
+    expect(Math.abs(networkNow() - real)).toBeLessThanOrEqual(1);
+    setNetworkTime(0); // an unreadable time changes nothing
+    expect(networkNow()).toBeGreaterThan(real - 5);
+    setNetworkTime(Math.floor(Date.now() / 1000));
+    expect(Math.abs(networkNow() - Date.now() / 1000)).toBeLessThanOrEqual(1);
   });
 });

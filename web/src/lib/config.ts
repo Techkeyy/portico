@@ -52,7 +52,13 @@ const MAINNET: Net = {
   baseBundler: "https://public.pimlico.io/v2/8453/rpc",
 };
 
-type Net = { [K in keyof typeof TESTNET]: (typeof TESTNET)[K] extends number ? number : (typeof TESTNET)[K] extends `0x${string}` ? `0x${string}` : string };
+type Net = {
+  [K in keyof typeof TESTNET]: (typeof TESTNET)[K] extends number
+    ? number
+    : (typeof TESTNET)[K] extends `0x${string}`
+      ? `0x${string}`
+      : string;
+};
 export type NetworkName = "testnet" | "mainnet";
 
 /** Pure: a typo must stop the build, never fall back to another network. */
@@ -65,12 +71,16 @@ export function pickNetwork(v: string | undefined): NetworkName {
 export const profile = (n: NetworkName): Net => (n === "mainnet" ? MAINNET : TESTNET);
 
 /** Our testnet contracts. A mainnet build pointing at one is a settings mistake. */
-const TESTNET_PORTICOS = ["CCENLIZKYNXOZWMHFTCEJ25KZ6PE63PQB64225T3YF3TRZYEVCIN5IMA", "CBPWACMHNXBROZXFIVVJBMCDRWSTWMXWG4RQTXL6QCI7N55OK6BBLZAU"];
+const TESTNET_PORTICOS = [
+  "CCENLIZKYNXOZWMHFTCEJ25KZ6PE63PQB64225T3YF3TRZYEVCIN5IMA",
+  "CBPWACMHNXBROZXFIVVJBMCDRWSTWMXWG4RQTXL6QCI7N55OK6BBLZAU",
+];
 
 /** Pure: refuse a network and contract that do not belong together. */
 export function checkSettings(network: string | undefined, contract: string | undefined): NetworkName {
   const n = pickNetwork(network);
-  if (n === "mainnet" && contract && TESTNET_PORTICOS.includes(contract)) throw new Error("VITE_PORTICO is the testnet contract, but VITE_NETWORK is mainnet.");
+  if (n === "mainnet" && contract && TESTNET_PORTICOS.includes(contract))
+    throw new Error("VITE_PORTICO is the testnet contract, but VITE_NETWORK is mainnet.");
   return n;
 }
 
@@ -83,7 +93,6 @@ export const SOROBAN_RPC = N.sorobanRpc;
 export const HORIZON = N.horizon;
 export const IRIS = N.iris;
 export const EXPLORER_STELLAR = N.explorerStellar;
-export const EXPLORER_BASE = N.explorerBase;
 
 /** The proof cards are testnet payments, whatever network this build runs on. */
 export const PROOF_STELLAR = TESTNET.explorerStellar;
@@ -125,40 +134,94 @@ export type Source = {
   explorer: string;
 };
 
-const BASE_SOURCE: Source = { key: "base", name: N.baseName, domain: 6, chainId: N.baseChainId, rpc: N.baseRpc, rpcLogs: N.baseRpcLogs, logChunk: 9_000n, blockSecs: 2, logWorkers: 6, usdc: N.baseUsdc, tokenMessenger: N.baseTokenMessenger, transmitter: N.baseMessageTransmitter, paymaster: N.basePaymaster, bundler: N.baseBundler, explorer: N.explorerBase };
+const BASE_SOURCE: Source = {
+  key: "base",
+  name: N.baseName,
+  domain: 6,
+  chainId: N.baseChainId,
+  rpc: N.baseRpc,
+  rpcLogs: N.baseRpcLogs,
+  logChunk: 9_000n,
+  blockSecs: 2,
+  logWorkers: 6,
+  usdc: N.baseUsdc,
+  tokenMessenger: N.baseTokenMessenger,
+  transmitter: N.baseMessageTransmitter,
+  paymaster: N.basePaymaster,
+  bundler: N.baseBundler,
+  explorer: N.explorerBase,
+};
 
 /** Circle's testnet CCTP v2 contracts have the same address on every EVM testnet (Circle docs, checked live 2026-12-21). */
-const TESTNET_CCTP = { tokenMessenger: TESTNET.baseTokenMessenger, transmitter: TESTNET.baseMessageTransmitter, paymaster: TESTNET.basePaymaster } as const;
+const TESTNET_CCTP = {
+  tokenMessenger: TESTNET.baseTokenMessenger,
+  transmitter: TESTNET.baseMessageTransmitter,
+  paymaster: TESTNET.basePaymaster,
+} as const;
 const TESTNET_EXTRA: Source[] = [
-  { key: "eth", name: "Ethereum Sepolia", domain: 0, chainId: 11155111, rpc: "https://ethereum-sepolia-rpc.publicnode.com", rpcLogs: "https://sepolia.gateway.tenderly.co", logChunk: 1_000n, blockSecs: 12, logWorkers: 2, usdc: "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238", ...TESTNET_CCTP, bundler: "https://public.pimlico.io/v2/11155111/rpc", explorer: "https://sepolia.etherscan.io" },
-  { key: "arb", name: "Arbitrum Sepolia", domain: 3, chainId: 421614, rpc: "https://arbitrum-sepolia-rpc.publicnode.com", rpcLogs: "https://sepolia-rollup.arbitrum.io/rpc", logChunk: 1_000_000n, blockSecs: 0.25, logWorkers: 1, usdc: "0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d", ...TESTNET_CCTP, bundler: "https://public.pimlico.io/v2/421614/rpc", explorer: "https://sepolia.arbiscan.io" },
-  { key: "op", name: "OP Sepolia", domain: 2, chainId: 11155420, rpc: "https://optimism-sepolia-rpc.publicnode.com", rpcLogs: "https://sepolia.optimism.io", logChunk: 10_000n, blockSecs: 2, logWorkers: 4, usdc: "0x5fd84259d66Cd46123540766Be93DFE6D43130D7", ...TESTNET_CCTP, bundler: "https://public.pimlico.io/v2/11155420/rpc", explorer: "https://sepolia-optimism.etherscan.io" },
+  {
+    key: "eth",
+    name: "Ethereum Sepolia",
+    domain: 0,
+    chainId: 11155111,
+    rpc: "https://ethereum-sepolia-rpc.publicnode.com",
+    rpcLogs: "https://sepolia.gateway.tenderly.co",
+    logChunk: 1_000n,
+    blockSecs: 12,
+    logWorkers: 2,
+    usdc: "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+    ...TESTNET_CCTP,
+    bundler: "https://public.pimlico.io/v2/11155111/rpc",
+    explorer: "https://sepolia.etherscan.io",
+  },
+  {
+    key: "arb",
+    name: "Arbitrum Sepolia",
+    domain: 3,
+    chainId: 421614,
+    rpc: "https://arbitrum-sepolia-rpc.publicnode.com",
+    rpcLogs: "https://sepolia-rollup.arbitrum.io/rpc",
+    logChunk: 1_000_000n,
+    blockSecs: 0.25,
+    logWorkers: 1,
+    usdc: "0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d",
+    ...TESTNET_CCTP,
+    bundler: "https://public.pimlico.io/v2/421614/rpc",
+    explorer: "https://sepolia.arbiscan.io",
+  },
+  {
+    key: "op",
+    name: "OP Sepolia",
+    domain: 2,
+    chainId: 11155420,
+    rpc: "https://optimism-sepolia-rpc.publicnode.com",
+    rpcLogs: "https://sepolia.optimism.io",
+    logChunk: 10_000n,
+    blockSecs: 2,
+    logWorkers: 4,
+    usdc: "0x5fd84259d66Cd46123540766Be93DFE6D43130D7",
+    ...TESTNET_CCTP,
+    bundler: "https://public.pimlico.io/v2/11155420/rpc",
+    explorer: "https://sepolia-optimism.etherscan.io",
+  },
 ];
 
-/** Where USDC can come from. Mainnet has Base only until the others are checked there. */
 /** Where a proof on a testnet source chain can be seen, whichever network this build is for. */
 export const proofChain = (key: SourceKey | undefined): { name: string; explorer: string } => {
   const s = TESTNET_EXTRA.find((x) => x.key === key);
   return s ? { name: s.name.replace(/ Sepolia$/, ""), explorer: s.explorer } : { name: "Base", explorer: PROOF_BASE };
 };
 
+/** Where USDC can come from. Mainnet has Base only until the others are checked there. */
 export const SOURCES: readonly Source[] = IS_MAINNET ? [BASE_SOURCE] : [BASE_SOURCE, ...TESTNET_EXTRA];
 export const BASE: Source = BASE_SOURCE;
 /** "Base, Ethereum, Arbitrum or OP": the chains in words, without "Sepolia". */
-export const SOURCE_WORDS = ((n: string[]) => (n.length < 2 ? n.join("") : `${n.slice(0, -1).join(", ")} or ${n[n.length - 1]}`))(SOURCES.map((s) => s.name.replace(/ Sepolia$/, "")));
+export const SOURCE_WORDS = ((n: string[]) =>
+  n.length < 2 ? n.join("") : `${n.slice(0, -1).join(", ")} or ${n[n.length - 1]}`)(
+  SOURCES.map((s) => s.name.replace(/ Sepolia$/, "")),
+);
 export const sourceByKey = (k: string | null | undefined): Source | undefined => SOURCES.find((s) => s.key === k);
 export const sourceByDomain = (d: number): Source | undefined => SOURCES.find((s) => s.domain === d);
-
-/** Base, kept under the old names for the practice wallet and scripts. */
-export const BASE_NAME = BASE.name;
-export const BASE_CHAIN_ID = BASE.chainId;
-export const BASE_RPC = BASE.rpc;
-export const BASE_RPC_LOGS = BASE.rpcLogs;
-export const BASE_USDC = BASE.usdc;
-export const BASE_TOKEN_MESSENGER = BASE.tokenMessenger;
-export const BASE_MESSAGE_TRANSMITTER = BASE.transmitter;
-export const BASE_PAYMASTER = BASE.paymaster;
-export const BASE_BUNDLER = BASE.bundler;
 
 /** Largest payment the site offers (USDC, 6 decimals). The contract has not been audited, so real money starts small. */
 export const MAX_SEND6: bigint | null = IS_MAINNET ? 20_000000n : null;
@@ -170,11 +233,6 @@ export const DOMAIN_STELLAR = 27;
 /** Fast transfer. */
 export const FAST_THRESHOLD = 1000;
 export const STANDARD_THRESHOLD = 2000;
-
-/** Contract constants mirrored from docs/SPEC.md. */
-export const MIN_WINDOW = 600;
-export const MAX_WINDOW = 30 * 24 * 3600;
-export const DEFAULT_WINDOW = 7 * 24 * 3600;
 
 /**
  * Stellar wallets offered for the claim. Names are resolved in wallet.ts.

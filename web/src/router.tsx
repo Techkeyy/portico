@@ -14,7 +14,10 @@ export function parsePath(pathname: string): Pick<Loc, "path" | "hash"> {
   return { path: "/", hash: null };
 }
 
-const read = (): Loc => ({ ...parsePath(window.location.pathname), params: new URLSearchParams(window.location.search) });
+const read = (): Loc => ({
+  ...parsePath(window.location.pathname),
+  params: new URLSearchParams(window.location.search),
+});
 
 export function navigate(to: string) {
   window.history.pushState({}, "", to);

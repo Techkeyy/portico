@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode 
 import { formatUnits } from "../lib/amounts";
 import { COLUMN_NAMES } from "./Machine";
 
-export const reduced = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+export const reduced = () =>
+  typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** Adds class "in" once the element is on screen. With reduced motion it is in from the start. */
 export function useInView<T extends HTMLElement>(): [React.RefObject<T | null>, boolean] {
@@ -26,7 +27,15 @@ export function useInView<T extends HTMLElement>(): [React.RefObject<T | null>, 
   return [ref, seen];
 }
 
-export function Reveal({ children, className = "", as: Tag = "div" }: { children: ReactNode; className?: string; as?: "div" | "section" | "li" }) {
+export function Reveal({
+  children,
+  className = "",
+  as: Tag = "div",
+}: {
+  children: ReactNode;
+  className?: string;
+  as?: "div" | "section" | "li";
+}) {
   const [ref, seen] = useInView<HTMLElement>();
   const T = Tag as "div";
   return (
@@ -37,7 +46,17 @@ export function Reveal({ children, className = "", as: Tag = "div" }: { children
 }
 
 /** Word by word headline. The full sentence stays readable to screen readers. */
-export function Words({ text, em, className = "", lead = 0 }: { text: string; em?: string; className?: string; lead?: number }) {
+export function Words({
+  text,
+  em,
+  className = "",
+  lead = 0,
+}: {
+  text: string;
+  em?: string;
+  className?: string;
+  lead?: number;
+}) {
   const [ref, seen] = useInView<HTMLSpanElement>();
   const parts = (s: string, from: number, cls?: string) =>
     s.split(" ").map((w, i) => (
@@ -89,7 +108,12 @@ function fallbackCopy(text: string, ok: () => void) {
 export function CopyButton({ text, label, className = "" }: { text: string; label: string; className?: string }) {
   const [done, copy] = useCopy();
   return (
-    <button type="button" className={`copy ${className}`} onClick={() => copy(text, label)} aria-label={`Copy ${label}`}>
+    <button
+      type="button"
+      className={`copy ${className}`}
+      onClick={() => copy(text, label)}
+      aria-label={`Copy ${label}`}
+    >
       {done === label ? "Copied" : "Copy"}
     </button>
   );
@@ -102,7 +126,11 @@ export function Action({
   children,
   className = "",
   ...rest
-}: { why?: string | null; variant?: "primary" | "ink" | "ghost" | "quiet"; children: ReactNode } & ButtonHTMLAttributes<HTMLButtonElement>) {
+}: {
+  why?: string | null;
+  variant?: "primary" | "ink" | "ghost" | "quiet";
+  children: ReactNode;
+} & ButtonHTMLAttributes<HTMLButtonElement>) {
   const id = useRef(`why${Math.random().toString(36).slice(2, 8)}`).current;
   const blocked = Boolean(why);
   return (

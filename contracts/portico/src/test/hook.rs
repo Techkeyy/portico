@@ -24,7 +24,10 @@ fn assert_refundable_to(h: &mut H, hk: std::vec::Vec<u8>, to: [u8; 32]) {
     let float = h.p.stats().float_xlm;
     let id = h.land_hook(AMOUNT6, hk);
     let p = h.p.payment(&id).unwrap();
-    assert_eq!((p.to.clone(), p.status, p.amount, p.charge), (None, Status::Waiting, AMOUNT, 0));
+    assert_eq!(
+        (p.to.clone(), p.status, p.amount, p.charge),
+        (None, Status::Waiting, AMOUNT, 0)
+    );
     assert_eq!(p.deadline, h.now());
     assert_eq!(h.p.stats().float_xlm, float);
     assert!(cannot_be_claimed(h, &id));
@@ -99,10 +102,21 @@ fn zero_refund_address_falls_back_to_message_sender() {
     let mut h = world();
     let a = h.new_g();
     let id = h.land_hook(AMOUNT6, hook(0, raw(&a), [0; 32], 5_000_000, 0));
-    assert_eq!(h.p.payment(&id).unwrap().origin, Origin::Cctp(6, BytesN::from_array(&h.e, &SENDER)));
+    assert_eq!(
+        h.p.payment(&id).unwrap().origin,
+        Origin::Cctp(6, BytesN::from_array(&h.e, &SENDER))
+    );
     h.advance(7 * 86400);
     h.p.refund(&id);
-    assert_eq!(h.messenger.burns().get(0).unwrap().mint_recipient.to_array(), SENDER);
+    assert_eq!(
+        h.messenger
+            .burns()
+            .get(0)
+            .unwrap()
+            .mint_recipient
+            .to_array(),
+        SENDER
+    );
 }
 
 #[test]
@@ -112,7 +126,15 @@ fn explicit_refund_address_is_used() {
     let id = h.land_hook(AMOUNT6, hook(0, raw(&a), REFUND, 5_000_000, 0));
     h.advance(7 * 86400);
     h.p.refund(&id);
-    assert_eq!(h.messenger.burns().get(0).unwrap().mint_recipient.to_array(), REFUND);
+    assert_eq!(
+        h.messenger
+            .burns()
+            .get(0)
+            .unwrap()
+            .mint_recipient
+            .to_array(),
+        REFUND
+    );
 }
 
 #[test]
@@ -145,7 +167,14 @@ fn contract_recipient_kind_one() {
 
 fn msg_with(h: &mut H, f: impl Fn(&mut std::vec::Vec<u8>)) -> Bytes {
     let (_, hk) = good(h);
-    let m = Msg { nonce: 77, domain: 6, sender: SENDER, amount6: AMOUNT6, hook: hk }.build(h);
+    let m = Msg {
+        nonce: 77,
+        domain: 6,
+        sender: SENDER,
+        amount6: AMOUNT6,
+        hook: hk,
+    }
+    .build(h);
     let mut v = std::vec![0u8; m.len() as usize];
     m.copy_into_slice(&mut v);
     f(&mut v);
@@ -158,15 +187,27 @@ fn messages_not_for_portico_are_rejected() {
     let float = h.p.stats().float_xlm;
     // wrong messenger as message recipient
     let m = msg_with(&mut h, |v| v[76..108].copy_from_slice(&[5; 32]));
-    assert_err(h.p.try_land(&m, &Bytes::new(&h.e), &h.relayer), Error::BadMessage);
+    assert_err(
+        h.p.try_land(&m, &Bytes::new(&h.e), &h.relayer),
+        Error::BadMessage,
+    );
     // wrong mint recipient
     let m = msg_with(&mut h, |v| v[184..216].copy_from_slice(&[5; 32]));
-    assert_err(h.p.try_land(&m, &Bytes::new(&h.e), &h.relayer), Error::BadMessage);
+    assert_err(
+        h.p.try_land(&m, &Bytes::new(&h.e), &h.relayer),
+        Error::BadMessage,
+    );
     // too short for a burn message, and one byte short of the hook start
     let m = msg_with(&mut h, |v| v.truncate(147));
-    assert_err(h.p.try_land(&m, &Bytes::new(&h.e), &h.relayer), Error::BadMessage);
+    assert_err(
+        h.p.try_land(&m, &Bytes::new(&h.e), &h.relayer),
+        Error::BadMessage,
+    );
     let m = msg_with(&mut h, |v| v.truncate(375));
-    assert_err(h.p.try_land(&m, &Bytes::new(&h.e), &h.relayer), Error::BadMessage);
+    assert_err(
+        h.p.try_land(&m, &Bytes::new(&h.e), &h.relayer),
+        Error::BadMessage,
+    );
     // exactly the hook start is fine: empty hook data is bad hook data, not a panic
     let m = msg_with(&mut h, |v| v.truncate(376));
     let id = h.p.land(&m, &Bytes::new(&h.e), &h.relayer);
@@ -178,6 +219,16 @@ fn messages_not_for_portico_are_rejected() {
 fn a_message_that_mints_nothing_is_rejected() {
     let mut h = world();
     let (_, hk) = good(&mut h);
-    let m = Msg { nonce: 55, domain: 6, sender: SENDER, amount6: 0, hook: hk }.build(&h);
-    assert_err(h.p.try_land(&m, &Bytes::new(&h.e), &h.relayer), Error::NothingMinted);
+    let m = Msg {
+        nonce: 55,
+        domain: 6,
+        sender: SENDER,
+        amount6: 0,
+        hook: hk,
+    }
+    .build(&h);
+    assert_err(
+        h.p.try_land(&m, &Bytes::new(&h.e), &h.relayer),
+        Error::NothingMinted,
+    );
 }

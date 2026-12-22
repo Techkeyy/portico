@@ -33,7 +33,12 @@ describe("burn message", () => {
 describe("iris", () => {
   it("reads a complete message", () => {
     const message = makeMessage({ nonce: 3 });
-    const r = readIrisMessage({ status: "complete", message, attestation: "0xabcd", eventNonce: "0x" + "03".repeat(32) });
+    const r = readIrisMessage({
+      status: "complete",
+      message,
+      attestation: "0xabcd",
+      eventNonce: "0x" + "03".repeat(32),
+    });
     expect(r).toEqual({ status: "complete", message, attestation: "0xabcd", nonce: "0x" + "03".repeat(32) });
   });
   it("takes the nonce from the message if eventNonce is missing", () => {
@@ -42,12 +47,19 @@ describe("iris", () => {
     expect(r.status === "complete" && r.nonce).toBe("0x" + "04".repeat(32));
   });
   it("treats pending and half-ready data as pending", () => {
-    expect(readIrisMessage({ status: "pending_confirmations", message: "0x", attestation: "PENDING" }).status).toBe("pending");
+    expect(readIrisMessage({ status: "pending_confirmations", message: "0x", attestation: "PENDING" }).status).toBe(
+      "pending",
+    );
     expect(readIrisMessage({ status: "complete", message: "0x1234", attestation: "PENDING" }).status).toBe("pending");
     expect(readIrisMessage(null).status).toBe("pending");
   });
   it("picks the fast fee and rounds the max fee up", () => {
-    expect(pickFastFee([{ finalityThreshold: 1000, minimumFee: 1.3 }, { finalityThreshold: 2000, minimumFee: 0 }])).toBe(1.3);
+    expect(
+      pickFastFee([
+        { finalityThreshold: 1000, minimumFee: 1.3 },
+        { finalityThreshold: 2000, minimumFee: 0 },
+      ]),
+    ).toBe(1.3);
     expect(pickFastFee([{ finalityThreshold: 2000, minimumFee: 0 }])).toBeNull();
     expect(pickFastFee("x")).toBeNull();
     expect(maxFeeFor(2_000000n, 1.3)).toBe(261n);

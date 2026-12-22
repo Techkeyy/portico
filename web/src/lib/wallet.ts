@@ -42,17 +42,3 @@ export async function connectWallet(id: string): Promise<Signer> {
     sign: async (xdr) => (await k.signTransaction(xdr, { networkPassphrase: NETWORK_PASSPHRASE, address })).signedTxXdr,
   };
 }
-
-/** The kit's own picker, for pages that want it. */
-export async function connectWithModal(): Promise<Signer> {
-  const k = await getKit();
-  const { address } = await k.authModal();
-  return {
-    publicKey: address,
-    sign: async (xdr) => (await k.signTransaction(xdr, { networkPassphrase: NETWORK_PASSPHRASE, address })).signedTxXdr,
-  };
-}
-
-export async function disconnectWallet(): Promise<void> {
-  if (kit) await (await kit).disconnect();
-}

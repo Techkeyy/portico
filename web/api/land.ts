@@ -1,15 +1,16 @@
 // POST {burn}: fetch the attested message from Iris, check it names Portico, then submit `land`.
-import { Keypair } from "@stellar/stellar-sdk";
 import { MIN_RELAY, PORTICO, SOURCES, portico, sourceByKey } from "../src/lib/config.js";
 import { baseToStellar, fmtStellar } from "../src/lib/amounts.js";
 import { addressToRaw } from "../src/lib/hook.js";
 import { fetchIris, fetchIrisAny } from "../src/lib/iris.js";
 import { eq, parseBurnMessage } from "../src/lib/message.js";
-import { keypairSigner, land, readPayment } from "../src/lib/stellar.js";
+import { land, readPayment } from "../src/lib/stellar.js";
 import { explainError } from "../src/lib/errors.js";
-import { bad, clientIp, env, isTxHash, json, limiter, readJson } from "./_http.js";
+import { bad, clientIp, isTxHash, json, limiter, readJson, stellarRelayer } from "./_http.js";
 
 // Every landing costs the relayer a fee. Best effort per server instance; anyone can still land a payment themselves.
+// Looking a payment up is cheap for us but not free for Circle and the public endpoints we ask.
+const lookups = limiter(30, 60 * 1000);
 const perIp = limiter(20, 60 * 60 * 1000);
 const global = limiter(120, 60 * 60 * 1000);
 
@@ -35,24 +36,37 @@ export function tooSmall(messageHex: string): boolean {
 
 export async function POST(req: Request): Promise<Response> {
   const body = await readJson(req);
-  if (!body || !isTxHash(body.burn)) return bad("Send {\"burn\": \"0x...\"} with the payment's transaction hash, and optionally {\"from\": \"base\"} for its chain.");
+  if (!body || !isTxHash(body.burn))
+    return bad(
+      'Send {"burn": "0x..."} with the payment\'s transaction hash, and optionally {"from": "base"} for its chain.',
+    );
   if (!portico()) return bad("Portico is not deployed for this build yet.", 503);
+  if (!lookups(clientIp(req))) return bad("Too many requests. Try again in a minute.", 429);
   try {
     // Circle's message names the source chain itself, so a wrong "from" only costs a lookup on every chain.
     const from = sourceByKey(typeof body.from === "string" ? body.from : null);
     const hinted = from ? await fetchIris(body.burn, undefined, from.domain).catch(() => null) : null;
-    const iris = hinted && hinted.status !== "none" ? hinted : await fetchIrisAny(body.burn, SOURCES.map((s) => s.domain));
+    const iris =
+      hinted && hinted.status !== "none"
+        ? hinted
+        : await fetchIrisAny(
+            body.burn,
+            SOURCES.map((s) => s.domain),
+          );
     if (iris.status === "none") return bad("Circle has not seen this transaction yet.", 404);
     if (iris.status !== "complete") return json({ status: "pending" }, 202);
     const why = checkMessage(iris.message, PORTICO);
     if (why) return bad(why, 422);
     if (tooSmall(iris.message))
-      return bad(`This payment is under ${fmtStellar(MIN_RELAY)} USDC, which is too small for Portico to submit for you. Anyone can still submit it themselves.`, 422);
+      return bad(
+        `This payment is under ${fmtStellar(MIN_RELAY)} USDC, which is too small for Portico to submit for you. Anyone can still submit it themselves.`,
+        422,
+      );
     const id = iris.nonce;
     const existing = await readPayment(id);
     if (existing) return json({ status: "landed", id, already: true });
     if (!perIp(clientIp(req)) || !global("all")) return bad("Too many landings right now. Try again later.", 429);
-    const relayer = keypairSigner(Keypair.fromSecret(env("RELAYER_STELLAR_SECRET")));
+    const relayer = stellarRelayer();
     try {
       const r = await land(iris.message, iris.attestation, relayer);
       return json({ status: "landed", id: r.id ?? id, tx: r.hash, already: false });

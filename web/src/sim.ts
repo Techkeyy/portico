@@ -1,6 +1,7 @@
 // The price formula from docs/SPEC.md, for the landing page and /app before a quote exists.
 // Pure, no network. The live price is read lazily, so the landing page does not load the Stellar SDK up front.
 import { REFLECTOR, portico } from "./lib/config";
+import type { SetupState } from "./lib/stellar";
 
 export const TARGET_XLM = 20_000_000n; // 2 XLM, 7 decimals
 export const TIP_XLM = 2_000_000n; // 0.2 XLM, set when the contract was deployed (stats().tip)
@@ -43,13 +44,18 @@ export async function loadPrice(): Promise<Price> {
   return { price: REFERENCE_PRICE, time: 0, source: "reference" };
 }
 
+export type DemoQuote = { charge: bigint; receive: bigint; canSetUp: boolean; state: SetupState };
+
 /** The contract's own quote for a never-used address, once the contract is deployed. */
-export async function loadQuote(amount7: bigint): Promise<{ charge: bigint; receive: bigint; canSetUp: boolean } | null> {
+export async function loadQuote(amount7: bigint): Promise<DemoQuote | null> {
   if (!portico()) return null;
   try {
-    const [{ readQuote }, { Keypair }] = await Promise.all([import("./lib/stellar"), import("@stellar/stellar-sdk")]);
+    const [{ readQuote, setupState }, { Keypair }] = await Promise.all([
+      import("./lib/stellar"),
+      import("@stellar/stellar-sdk"),
+    ]);
     const q = await readQuote(Keypair.random().publicKey(), amount7);
-    return { charge: q.charge, receive: q.receive, canSetUp: q.canSetUp };
+    return { charge: q.charge, receive: q.receive, canSetUp: q.canSetUp, state: setupState(q, amount7) };
   } catch {
     return null;
   }

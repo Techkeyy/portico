@@ -33,9 +33,9 @@ pub struct H {
 
 pub fn account_id(a: &Address) -> xdr::AccountId {
     match a.to_payload() {
-        Some(AddressPayload::AccountIdPublicKeyEd25519(b)) => {
-            xdr::AccountId(xdr::PublicKey::PublicKeyTypeEd25519(xdr::Uint256(b.to_array())))
-        }
+        Some(AddressPayload::AccountIdPublicKeyEd25519(b)) => xdr::AccountId(
+            xdr::PublicKey::PublicKeyTypeEd25519(xdr::Uint256(b.to_array())),
+        ),
         _ => panic!("not an account"),
     }
 }
@@ -43,7 +43,10 @@ pub fn account_id(a: &Address) -> xdr::AccountId {
 pub fn g(e: &Env, seed: u32) -> Address {
     let mut b = [7u8; 32];
     b[..4].copy_from_slice(&seed.to_be_bytes());
-    Address::from_payload(e, AddressPayload::AccountIdPublicKeyEd25519(BytesN::from_array(e, &b)))
+    Address::from_payload(
+        e,
+        AddressPayload::AccountIdPublicKeyEd25519(BytesN::from_array(e, &b)),
+    )
 }
 
 pub fn raw(a: &Address) -> [u8; 32] {
@@ -81,7 +84,9 @@ impl H {
                 messenger_id.clone(),
                 usdc.clone(),
                 xlm.clone(),
-                oracle_id.clone(), TIP),
+                oracle_id.clone(),
+                TIP,
+            ),
         );
         let h = H {
             p: PorticoClient::new(&e, &me),
@@ -116,7 +121,9 @@ impl H {
 
     pub fn create_account(&self, a: &Address, balance: i128) {
         let id = account_id(a);
-        let key = xdr::LedgerKey::Account(xdr::LedgerKeyAccount { account_id: id.clone() });
+        let key = xdr::LedgerKey::Account(xdr::LedgerKeyAccount {
+            account_id: id.clone(),
+        });
         let entry = xdr::LedgerEntry {
             last_modified_ledger_seq: 0,
             data: xdr::LedgerEntryData::Account(xdr::AccountEntry {
@@ -178,7 +185,11 @@ impl H {
 
     pub fn usdc_of(&self, a: &Address) -> i128 {
         // An account without a trustline holds none.
-        token::TokenClient::new(&self.e, &self.usdc).try_balance(a).ok().and_then(|r| r.ok()).unwrap_or(0)
+        token::TokenClient::new(&self.e, &self.usdc)
+            .try_balance(a)
+            .ok()
+            .and_then(|r| r.ok())
+            .unwrap_or(0)
     }
 
     pub fn xlm_of(&self, a: &Address) -> i128 {
@@ -218,7 +229,12 @@ impl H {
     pub fn check_invariant(&self, ids: &[BytesN<32>]) {
         let bal = self.usdc_of(&self.me);
         let owed = self.owed(ids);
-        assert!(bal >= owed, "invariant broken: balance {} < owed {}", bal, owed);
+        assert!(
+            bal >= owed,
+            "invariant broken: balance {} < owed {}",
+            bal,
+            owed
+        );
     }
 
     // ---- operations that need a signature enable auth only for the call ----
@@ -232,7 +248,9 @@ impl H {
         window: u32,
     ) -> BytesN<32> {
         self.e.mock_all_auths();
-        let id = self.p.send(from, to, &amount, &max_charge, &window, &self.relayer);
+        let id = self
+            .p
+            .send(from, to, &amount, &max_charge, &window, &self.relayer);
         self.enforce();
         id
     }
@@ -252,7 +270,13 @@ impl H {
     }
 
     /// Land a fresh message paying `to`; the id is the nonce.
-    pub fn land_to(&mut self, to: &Address, amount6: u128, max_charge: u64, window: u32) -> BytesN<32> {
+    pub fn land_to(
+        &mut self,
+        to: &Address,
+        amount6: u128,
+        max_charge: u64,
+        window: u32,
+    ) -> BytesN<32> {
         let kind = if crate::message::is_account(to) { 0 } else { 1 };
         let hook = hook(kind, raw(to), [0; 32], max_charge, window);
         self.land_hook(amount6, hook)
@@ -260,7 +284,13 @@ impl H {
 
     pub fn land_hook(&mut self, amount6: u128, hook: std::vec::Vec<u8>) -> BytesN<32> {
         self.nonce += 1;
-        let msg = Msg { nonce: self.nonce, domain: 6, sender: SENDER, amount6, hook };
+        let msg = Msg {
+            nonce: self.nonce,
+            domain: 6,
+            sender: SENDER,
+            amount6,
+            hook,
+        };
         let bytes = msg.build(self);
         self.land(&bytes)
     }
@@ -280,7 +310,13 @@ pub fn native(e: &Env) -> Address {
 }
 
 /// 109 bytes of hook data. `kind` 0 = account, 1 = contract.
-pub fn hook(kind: u8, recipient: [u8; 32], refund: [u8; 32], max_charge: u64, window: u32) -> std::vec::Vec<u8> {
+pub fn hook(
+    kind: u8,
+    recipient: [u8; 32],
+    refund: [u8; 32],
+    max_charge: u64,
+    window: u32,
+) -> std::vec::Vec<u8> {
     let mut h = std::vec![0u8; 24];
     h.extend_from_slice(&1u32.to_be_bytes());
     h.extend_from_slice(&77u32.to_be_bytes());
@@ -330,7 +366,6 @@ impl Msg {
         Bytes::from_slice(&h.e, &m)
     }
 }
-
 
 /// The error a failed call returned, if it was one of ours.
 pub fn is_err<T, C>(

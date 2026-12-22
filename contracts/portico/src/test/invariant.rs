@@ -85,9 +85,14 @@ fn run(seed: u64, steps: usize) -> Counts {
                 let amount = r.pick(&[1, 100_000, 2_300_000, 5_000_000, 30_000_000, 500_000_000]);
                 let max = r.pick(&[0, 1_000_000, 2_300_000, 50_000_000]);
                 let window = r.pick(&[0, 1, 600, 86_400]);
-                if let Ok(Ok(id)) =
-                    h.p.try_send(&sender, &to, &(amount as i128), &(max as i128), &window, &h.relayer)
-                {
+                if let Ok(Ok(id)) = h.p.try_send(
+                    &sender,
+                    &to,
+                    &(amount as i128),
+                    &(max as i128),
+                    &window,
+                    &h.relayer,
+                ) {
                     ids.push(id);
                     c.send += 1;
                 } else {
@@ -97,8 +102,18 @@ fn run(seed: u64, steps: usize) -> Counts {
             2 | 3 if lands < 200 => {
                 let amount6 = r.pick(&[1u128, 10_000, 230_000, 500_000, 3_000_000, 50_000_000]);
                 let to = recipient(&mut h, &mut r, &mut trusted);
-                let kind = if crate::message::is_account(&to) { 0 } else { 1 };
-                let mut hk = hook(kind, raw(&to), [0; 32], r.pick(&[0u64, 1_000_000, 5_000_000]), r.pick(&[0u32, 600]));
+                let kind = if crate::message::is_account(&to) {
+                    0
+                } else {
+                    1
+                };
+                let mut hk = hook(
+                    kind,
+                    raw(&to),
+                    [0; 32],
+                    r.pick(&[0u64, 1_000_000, 5_000_000]),
+                    r.pick(&[0u32, 600]),
+                );
                 match r.below(6) {
                     0 => hk.truncate(50), // malformed
                     1 => hk[27] = 9,      // wrong version
@@ -111,26 +126,43 @@ fn run(seed: u64, steps: usize) -> Counts {
             }
             4 if !ids.is_empty() => {
                 let id = r.pick(&ids);
-                if h.p.try_claim(&id).is_ok() { c.claim += 1 } else { c.refused += 1 }
+                if h.p.try_claim(&id).is_ok() {
+                    c.claim += 1
+                } else {
+                    c.refused += 1
+                }
             }
             5 if !ids.is_empty() => {
                 // sometimes the recipient opens the trustline elsewhere first
                 let id = r.pick(&ids);
                 let p = h.p.payment(&id).unwrap();
                 if let Some(to) = p.to {
-                    if crate::message::is_account(&to) && h.exists(&to) && trusted.insert(raw(&to)) {
+                    if crate::message::is_account(&to) && h.exists(&to) && trusted.insert(raw(&to))
+                    {
                         h.trustline(&to, 0);
                     }
                 }
-                if h.p.try_deliver(&id).is_ok() { c.deliver += 1 } else { c.refused += 1 }
+                if h.p.try_deliver(&id).is_ok() {
+                    c.deliver += 1
+                } else {
+                    c.refused += 1
+                }
             }
             6 | 7 if !ids.is_empty() => {
                 let id = r.pick(&ids);
-                if h.p.try_refund(&id).is_ok() { c.refund += 1 } else { c.refused += 1 }
+                if h.p.try_refund(&id).is_ok() {
+                    c.refund += 1
+                } else {
+                    c.refused += 1
+                }
             }
             8 if !ids.is_empty() => {
                 let id = r.pick(&ids);
-                if h.p.try_activate(&id, &h.relayer).is_ok() { c.activate += 1 } else { c.refused += 1 }
+                if h.p.try_activate(&id, &h.relayer).is_ok() {
+                    c.activate += 1
+                } else {
+                    c.refused += 1
+                }
             }
             9 => {
                 let secs = r.pick(&[0u64, 60, 700, 3_600, 86_401, 604_800]);
@@ -138,19 +170,31 @@ fn run(seed: u64, steps: usize) -> Counts {
                 // the price feed keeps up, mostly
                 match r.below(6) {
                     0 => h.oracle.clear(),
-                    1 => h.oracle.set(&r.pick(&[PRICE / 2, PRICE * 3, 1, 0, -5]), &h.now()),
+                    1 => h
+                        .oracle
+                        .set(&r.pick(&[PRICE / 2, PRICE * 3, 1, 0, -5]), &h.now()),
                     2 => h.oracle.set(&PRICE, &(h.now().saturating_sub(2_000))), // stale
-                    _ => h.oracle.set(&r.pick(&[PRICE, PRICE * 2, PRICE / 3]), &h.now()),
+                    _ => h
+                        .oracle
+                        .set(&r.pick(&[PRICE, PRICE * 2, PRICE / 3]), &h.now()),
                 }
             }
             10 => {
                 let x = r.pick(&[XLM / 100, XLM, 3 * XLM, 21 * XLM]);
-                if h.p.try_refill(&seller, &x).is_ok() { c.refill += 1 } else { c.refused += 1 }
+                if h.p.try_refill(&seller, &x).is_ok() {
+                    c.refill += 1
+                } else {
+                    c.refused += 1
+                }
             }
             11 => {
                 let donor = h.new_g();
                 h.create_account(&donor, 50 * XLM);
-                soroban_sdk::token::TokenClient::new(&h.e, &h.xlm).transfer(&donor, &h.me, &(r.pick(&[XLM, 4 * XLM])));
+                soroban_sdk::token::TokenClient::new(&h.e, &h.xlm).transfer(
+                    &donor,
+                    &h.me,
+                    &(r.pick(&[XLM, 4 * XLM])),
+                );
             }
             _ => {}
         }
@@ -165,7 +209,10 @@ fn run(seed: u64, steps: usize) -> Counts {
             }
         }
         let bal = h.usdc_of(&h.me);
-        assert!(bal >= owed, "seed {seed} step {step}: balance {bal} < till + waiting {owed}");
+        assert!(
+            bal >= owed,
+            "seed {seed} step {step}: balance {bal} < till + waiting {owed}"
+        );
         assert!(stats.till >= 0 && stats.float_xlm >= 0);
     }
     c
@@ -187,6 +234,9 @@ fn balance_always_covers_till_plus_waiting() {
     }
     // The run has to actually exercise the money paths, or it proves nothing.
     assert!(total.send > 50 && total.land > 50, "{total:?}");
-    assert!(total.claim > 0 && total.deliver > 0 && total.refund > 0, "{total:?}");
+    assert!(
+        total.claim > 0 && total.deliver > 0 && total.refund > 0,
+        "{total:?}"
+    );
     assert!(total.refill > 0 && total.activate > 0, "{total:?}");
 }

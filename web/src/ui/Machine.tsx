@@ -43,7 +43,14 @@ export function Machine(p: MachineProps) {
         <rect width="560" height="440" fill={`url(#sky${id})`} className="sky-rect" />
         <g className="stars" style={{ opacity: night }} fill={C.marble}>
           {[
-            [60, 40, 2.5], [150, 90, 2], [230, 36, 3], [330, 70, 2], [410, 28, 2.5], [500, 80, 2], [520, 150, 2.5], [40, 150, 2],
+            [60, 40, 2.5],
+            [150, 90, 2],
+            [230, 36, 3],
+            [330, 70, 2],
+            [410, 28, 2.5],
+            [500, 80, 2],
+            [520, 150, 2.5],
+            [40, 150, 2],
           ].map(([x, y, r]) => (
             <circle key={`${x}${y}`} cx={x} cy={y} r={r} />
           ))}
@@ -56,16 +63,34 @@ export function Machine(p: MachineProps) {
         <g style={{ opacity: sun.visible }} className="sun">
           <circle cx={sun.x} cy={sun.y} r={sun.r} fill={C.lamp} stroke={C.ink} strokeWidth="4" />
         </g>
-        <g className="clouds" style={{ opacity: 1 - night * 0.7 }} fill={C.marble} stroke={C.ink} strokeWidth="3" strokeLinejoin="round">
-          <path className="cloud c1" d="M20 120h86a16 16 0 0 0-4-28 22 22 0 0 0-40-6 20 20 0 0 0-42 12 12 12 0 0 0 0 22z" />
-          <path className="cloud c2" d="M380 62h70a13 13 0 0 0-3-23 18 18 0 0 0-33-5 16 16 0 0 0-34 10 10 10 0 0 0 0 18z" />
+        <g
+          className="clouds"
+          style={{ opacity: 1 - night * 0.7 }}
+          fill={C.marble}
+          stroke={C.ink}
+          strokeWidth="3"
+          strokeLinejoin="round"
+        >
+          <path
+            className="cloud c1"
+            d="M20 120h86a16 16 0 0 0-4-28 22 22 0 0 0-40-6 20 20 0 0 0-42 12 12 12 0 0 0 0 22z"
+          />
+          <path
+            className="cloud c2"
+            d="M380 62h70a13 13 0 0 0-3-23 18 18 0 0 0-33-5 16 16 0 0 0-34 10 10 10 0 0 0 0 18z"
+          />
         </g>
 
         <rect x="0" y="372" width="560" height="68" fill={C.stone} stroke={C.ink} strokeWidth="4" />
         <rect x="70" y="202" width="420" height="128" fill={C.stone} stroke={C.ink} strokeWidth="4" />
 
         <path d="M356 330V262a44 44 0 0 1 88 0V330z" fill={C.ink} stroke={C.ink} strokeWidth="4" />
-        <rect className="door-glow" x="362" y="226" width="76" height="104" fill={C.lamp} opacity={p.door === "open" ? 0.9 : 0} />
+        <path
+          className="door-glow"
+          d="M358 328V262a42 42 0 0 1 84 0V328z"
+          fill={C.lamp}
+          opacity={p.door === "open" ? 0.9 : 0}
+        />
         <path className="leaf" d="M356 330V262a44 44 0 0 1 88 0V330z" fill={C.terra} stroke={C.ink} strokeWidth="4" />
         <circle className="knob" cx="430" cy="300" r="4" fill={C.ink} />
 
@@ -84,13 +109,42 @@ export function Machine(p: MachineProps) {
           const up = i < p.columns;
           return (
             <g key={cx} className="col" data-up={up}>
-              <rect className="ghost" x={cx - 17} y="216" width="34" height="100" fill="none" stroke={C.ink} strokeWidth="3" strokeDasharray="7 6" />
-              <rect className="ghost" x={cx - 26} y="204" width="52" height="12" fill="none" stroke={C.ink} strokeWidth="3" strokeDasharray="7 6" />
+              <rect
+                className="ghost"
+                x={cx - 17}
+                y="216"
+                width="34"
+                height="100"
+                fill="none"
+                stroke={C.ink}
+                strokeWidth="3"
+                strokeDasharray="7 6"
+              />
+              <rect
+                className="ghost"
+                x={cx - 26}
+                y="204"
+                width="52"
+                height="12"
+                fill="none"
+                stroke={C.ink}
+                strokeWidth="3"
+                strokeDasharray="7 6"
+              />
               <g className="shaft">
                 <rect x={cx - 17} y="214" width="34" height="104" fill={C.marble} stroke={C.ink} strokeWidth="4" />
                 <path d={`M${cx - 6} 220v92M${cx + 6} 220v92`} stroke={C.ink} strokeWidth="2.5" opacity=".4" />
               </g>
-              <rect className="cap" x={cx - 27} y="202" width="54" height="14" fill={C.marble} stroke={C.ink} strokeWidth="4" />
+              <rect
+                className="cap"
+                x={cx - 27}
+                y="202"
+                width="54"
+                height="14"
+                fill={C.marble}
+                stroke={C.ink}
+                strokeWidth="4"
+              />
               <rect x={cx - 27} y="316" width="54" height="14" fill={C.stone} stroke={C.ink} strokeWidth="4" />
             </g>
           );

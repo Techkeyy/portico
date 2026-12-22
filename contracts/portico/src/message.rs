@@ -1,8 +1,6 @@
 //! Offsets follow Circle's CCTP v2 message and burn message layout.
 use crate::types::Error;
-use soroban_sdk::{
-    address_payload::AddressPayload, panic_with_error, Address, Bytes, BytesN, Env,
-};
+use soroban_sdk::{address_payload::AddressPayload, panic_with_error, Address, Bytes, BytesN, Env};
 
 const SOURCE_DOMAIN: u32 = 4;
 const NONCE: u32 = 12;
@@ -59,7 +57,10 @@ pub fn contract_bytes(e: &Env, a: &Address) -> BytesN<32> {
 }
 
 pub fn is_account(a: &Address) -> bool {
-    matches!(a.to_payload(), Some(AddressPayload::AccountIdPublicKeyEd25519(_)))
+    matches!(
+        a.to_payload(),
+        Some(AddressPayload::AccountIdPublicKeyEd25519(_))
+    )
 }
 
 pub fn is_zero(b: &BytesN<32>) -> bool {

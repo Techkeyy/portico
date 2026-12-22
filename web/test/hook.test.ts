@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { Keypair } from "@stellar/stellar-sdk";
-import { HOOK_LEN, buildHook, bytesToHex, decodeHook, encodeHook, hexToBytes, rawToAddress, addressToRaw } from "../src/lib/hook";
+import {
+  HOOK_LEN,
+  buildHook,
+  bytesToHex,
+  decodeHook,
+  encodeHook,
+  hexToBytes,
+  rawToAddress,
+  addressToRaw,
+} from "../src/lib/hook";
 
 const fill = (n: number) => new Uint8Array(32).fill(n);
 
@@ -39,7 +48,13 @@ describe("hook", () => {
     expect(decodeHook(b)!.kind).toBe(1);
   });
   it("round trips extremes", () => {
-    const h = { kind: 0 as const, recipient: fill(255), refund: fill(7), maxCharge: (1n << 64n) - 1n, window: 0xffffffff };
+    const h = {
+      kind: 0 as const,
+      recipient: fill(255),
+      refund: fill(7),
+      maxCharge: (1n << 64n) - 1n,
+      window: 0xffffffff,
+    };
     expect(decodeHook(encodeHook(h))).toEqual(h);
   });
   it("rejects hook data the contract would call bad", () => {
@@ -67,9 +82,13 @@ describe("hook", () => {
     expect(h.window).toBe(600);
   });
   it("refuses to encode bad input", () => {
-    expect(() => encodeHook({ kind: 0, recipient: new Uint8Array(31), refund: fill(0), maxCharge: 0n, window: 0 })).toThrow();
+    expect(() =>
+      encodeHook({ kind: 0, recipient: new Uint8Array(31), refund: fill(0), maxCharge: 0n, window: 0 }),
+    ).toThrow();
     expect(() => encodeHook({ kind: 0, recipient: fill(0), refund: fill(0), maxCharge: -1n, window: 0 })).toThrow();
-    expect(() => encodeHook({ kind: 0, recipient: fill(0), refund: fill(0), maxCharge: 1n << 64n, window: 0 })).toThrow();
+    expect(() =>
+      encodeHook({ kind: 0, recipient: fill(0), refund: fill(0), maxCharge: 1n << 64n, window: 0 }),
+    ).toThrow();
     expect(() => encodeHook({ kind: 0, recipient: fill(0), refund: fill(0), maxCharge: 0n, window: -1 })).toThrow();
   });
   it("maps G and C addresses to raw bytes and back", () => {

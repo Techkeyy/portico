@@ -1,13 +1,20 @@
 // SERVER ONLY. Calls from an EOA that holds USDC and maybe no ETH: gas is paid in USDC
-// through Circle's paymaster using EIP-7702 and ERC-4337 (the flow proven in burn7702.mjs).
+// through Circle's paymaster using EIP-7702 and ERC-4337.
 // Import this from api/ and scripts/ only, never from src/ pages. The key is a parameter.
-import { createPublicClient, createWalletClient, encodePacked, http, maxUint256, type Hex } from "viem";
+import { createPublicClient, createWalletClient, encodePacked, http, maxUint256, parseAbi, type Hex } from "viem";
 import { createBundlerClient, toSimple7702SmartAccount } from "viem/account-abstraction";
 import { privateKeyToAccount } from "viem/accounts";
 import { BASE, type Source } from "./config.js";
-import { chainOf, abi, burnData, approveData, publicClient, type BurnPlan } from "./base.js";
+import { chainOf, abi, burnData, approveData, publicClient, type BurnPlan } from "./evm.js";
 
 const GAS_CAP = 5_000000n; // the most USDC the paymaster may pull for gas
+
+const permitAbi = parseAbi([
+  "function name() view returns (string)",
+  "function version() view returns (string)",
+  "function nonces(address) view returns (uint256)",
+  "function balanceOf(address) view returns (uint256)",
+]);
 
 export function evmAddress(key: Hex): Hex {
   return privateKeyToAccount(key).address;
@@ -21,10 +28,14 @@ export type Call = { to: Hex; data: Hex };
 
 /** Approve and burn, gas paid in USDC where the paymaster takes it. Returns the burn's transaction hash. */
 export const burnGasless = (key: Hex, plan: BurnPlan, s: Source = BASE) =>
-  sendCalls(key, [
-    { to: s.usdc, data: approveData(plan.amount6, s) },
-    { to: s.tokenMessenger, data: burnData(plan, s) },
-  ], s);
+  sendCalls(
+    key,
+    [
+      { to: s.usdc, data: approveData(plan.amount6, s) },
+      { to: s.tokenMessenger, data: burnData(plan, s) },
+    ],
+    s,
+  );
 
 /** Run calls from an EOA through the USDC paymaster on chain `s`. Returns the transaction hash. */
 export async function sendGasless(key: Hex, calls: Call[], s: Source = BASE): Promise<Hex> {
@@ -32,14 +43,26 @@ export async function sendGasless(key: Hex, calls: Call[], s: Source = BASE): Pr
   const owner = privateKeyToAccount(key);
   const client = createPublicClient({ chain, transport: http(s.rpc) });
   const account = await toSimple7702SmartAccount({ client, owner });
-  const rd = (functionName: "name" | "version" | "nonces" | "balanceOf", args: readonly unknown[] = []) =>
-    client.readContract({ address: s.usdc, abi: permitAbi, functionName, args } as never) as Promise<never>;
-  const [name, version, nonce, held] = (await Promise.all([rd("name"), rd("version"), rd("nonces", [owner.address]), rd("balanceOf", [owner.address])])) as [string, string, bigint, bigint];
+  const usdc = { address: s.usdc, abi: permitAbi } as const;
+  const [name, version, nonce, held] = await Promise.all([
+    client.readContract({ ...usdc, functionName: "name" }),
+    client.readContract({ ...usdc, functionName: "version" }),
+    client.readContract({ ...usdc, functionName: "nonces", args: [owner.address] }),
+    client.readContract({ ...usdc, functionName: "balanceOf", args: [owner.address] }),
+  ]);
   // Never permit more than the wallet holds: some versions of the paymaster refuse that.
   const cap = held < GAS_CAP ? held : GAS_CAP;
   const signature = await owner.signTypedData({
     domain: { name, version, chainId: chain.id, verifyingContract: s.usdc },
-    types: { Permit: [{ name: "owner", type: "address" }, { name: "spender", type: "address" }, { name: "value", type: "uint256" }, { name: "nonce", type: "uint256" }, { name: "deadline", type: "uint256" }] },
+    types: {
+      Permit: [
+        { name: "owner", type: "address" },
+        { name: "spender", type: "address" },
+        { name: "value", type: "uint256" },
+        { name: "nonce", type: "uint256" },
+        { name: "deadline", type: "uint256" },
+      ],
+    },
     primaryType: "Permit",
     message: { owner: owner.address, spender: s.paymaster, value: cap, nonce, deadline: maxUint256 },
   });
@@ -57,17 +80,27 @@ export async function sendGasless(key: Hex, calls: Call[], s: Source = BASE): Pr
     paymaster: { getPaymasterData: async () => pm, getPaymasterStubData: async () => pm },
     userOperation: {
       estimateFeesPerGas: async ({ bundlerClient }) => {
-        const g = (await bundlerClient.request({ method: "pimlico_getUserOperationGasPrice" } as never)) as { standard: { maxFeePerGas: Hex; maxPriorityFeePerGas: Hex } };
-        return { maxFeePerGas: BigInt(g.standard.maxFeePerGas), maxPriorityFeePerGas: BigInt(g.standard.maxPriorityFeePerGas) };
+        const g = (await bundlerClient.request({ method: "pimlico_getUserOperationGasPrice" } as never)) as {
+          standard: { maxFeePerGas: Hex; maxPriorityFeePerGas: Hex };
+        };
+        return {
+          maxFeePerGas: BigInt(g.standard.maxFeePerGas),
+          maxPriorityFeePerGas: BigInt(g.standard.maxPriorityFeePerGas),
+        };
       },
     },
   });
   // Delegate the EOA once. If it already points at the implementation, skip the authorization.
   const code = await client.getCode({ address: owner.address });
-  const delegated = !!code && code.toLowerCase() === ("0xef0100" + account.authorization!.address.slice(2)).toLowerCase();
+  const delegated =
+    !!code && code.toLowerCase() === ("0xef0100" + account.authorization!.address.slice(2)).toLowerCase();
   const authorization = delegated
     ? undefined
-    : await owner.signAuthorization({ chainId: chain.id, nonce: await client.getTransactionCount({ address: owner.address }), contractAddress: account.authorization!.address });
+    : await owner.signAuthorization({
+        chainId: chain.id,
+        nonce: await client.getTransactionCount({ address: owner.address }),
+        contractAddress: account.authorization!.address,
+      });
   const hash = await bundler.sendUserOperation({
     authorization,
     calls,
@@ -78,7 +111,8 @@ export async function sendGasless(key: Hex, calls: Call[], s: Source = BASE): Pr
 }
 
 /** Pure: did the paymaster refuse the operation while validating it? Then nothing was submitted, and paying gas another way is safe. */
-export const paymasterRefused = (e: unknown) => /\bAA3\d\b/.test(String((e as { details?: string })?.details ?? (e as Error)?.message ?? e));
+export const paymasterRefused = (e: unknown) =>
+  /\bAA3\d\b/.test(String((e as { details?: string })?.details ?? (e as Error)?.message ?? e));
 
 /** The calls as plain transactions, one after another, with gas paid in the chain's own coin. Returns the last hash. */
 export async function sendNative(key: Hex, calls: Call[], s: Source = BASE): Promise<Hex> {
@@ -110,6 +144,3 @@ export async function sendCalls(key: Hex, calls: Call[], s: Source = BASE): Prom
     return sendNative(key, calls, s);
   }
 }
-
-import { parseAbi } from "viem";
-const permitAbi = parseAbi(["function name() view returns (string)", "function version() view returns (string)", "function nonces(address) view returns (uint256)", "function balanceOf(address) view returns (uint256)"]);

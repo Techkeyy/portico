@@ -10,12 +10,14 @@ import { MIN_RELAY, PORTICO } from "../src/lib/config";
 import { addressToRaw, bytesToHex } from "../src/lib/hook";
 import { makeMessage } from "./helpers";
 
-const post = (body: unknown, raw = false) => new Request("http://x/api", { method: "POST", body: raw ? (body as string) : JSON.stringify(body) });
+const post = (body: unknown, raw = false) =>
+  new Request("http://x/api", { method: "POST", body: raw ? (body as string) : JSON.stringify(body) });
 const ME = addressToRaw(PORTICO).raw;
 
 describe("endpoint input checks", () => {
   it("land rejects missing, malformed or non-object bodies", async () => {
-    for (const b of [{}, { burn: "0x12" }, { burn: 5 }, { burn: "0x" + "g".repeat(64) }]) expect((await landPost(post(b))).status).toBe(400);
+    for (const b of [{}, { burn: "0x12" }, { burn: 5 }, { burn: "0x" + "g".repeat(64) }])
+      expect((await landPost(post(b))).status).toBe(400);
     expect((await landPost(post("[1]", true))).status).toBe(400);
     expect((await landPost(post("not json", true))).status).toBe(400);
     expect((await landPost(post("x".repeat(5000), true))).status).toBe(400);
@@ -26,7 +28,8 @@ describe("endpoint input checks", () => {
     expect((await refundPost(post({ id: "0x" + "ab".repeat(32), refundTx: "zz" }))).status).toBe(400);
   });
   it("practice rejects anything but a G address", async () => {
-    for (const b of [{}, { to: "CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP" }, { to: "GABC" }, { to: 1 }]) expect((await practicePost(post(b))).status).toBe(400);
+    for (const b of [{}, { to: "CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP" }, { to: "GABC" }, { to: 1 }])
+      expect((await practicePost(post(b))).status).toBe(400);
   });
   it("practice sends exactly 1 test USDC", () => expect(AMOUNT6).toBe(1_000000n));
   it("sweep needs the cron secret", async () => {
@@ -58,21 +61,37 @@ describe("endpoint input checks", () => {
 describe("refund message check (the relayer's gas is not for sale)", () => {
   const REFUND = new Uint8Array(32);
   REFUND.set(new Uint8Array(20).fill(0xee), 12);
-  const p: Payment = { to: "G", amount: 19_000_000n, charge: 0n, maxCharge: 0n, origin: { kind: "cctp", domain: 6, refundTo: bytesToHex(REFUND) }, deadline: 1, status: "Refunded" };
-  const good = (o: Record<string, unknown> = {}) => makeMessage({ src: 27, dst: 6, sender: ME, mintRecipient: REFUND, amount: 1_900_000n, ...o });
+  const p: Payment = {
+    to: "G",
+    amount: 19_000_000n,
+    charge: 0n,
+    maxCharge: 0n,
+    origin: { kind: "cctp", domain: 6, refundTo: bytesToHex(REFUND) },
+    deadline: 1,
+    status: "Refunded",
+  };
+  const good = (o: Record<string, unknown> = {}) =>
+    makeMessage({ src: 27, dst: 6, sender: ME, mintRecipient: REFUND, amount: 1_900_000n, ...o });
   it("accepts Portico's own refund of this payment", () => expect(checkRefundMessage(good(), p, PORTICO)).toBeNull());
-  it("refuses a foreign sender", () => expect(checkRefundMessage(good({ sender: new Uint8Array(32).fill(9) }), p, PORTICO)).toMatch(/not sent by Portico/));
+  it("refuses a foreign sender", () =>
+    expect(checkRefundMessage(good({ sender: new Uint8Array(32).fill(9) }), p, PORTICO)).toMatch(
+      /not sent by Portico/,
+    ));
   it("refuses a message from the wrong chain or to the wrong chain", () => {
     expect(checkRefundMessage(good({ src: 6 }), p, PORTICO)).toMatch(/start on Stellar/);
     expect(checkRefundMessage(good({ dst: 26 }), p, PORTICO)).toMatch(/sender's chain/);
   });
   it("refuses another recipient or another amount", () => {
-    expect(checkRefundMessage(good({ mintRecipient: new Uint8Array(32).fill(1) }), p, PORTICO)).toMatch(/refund address/);
+    expect(checkRefundMessage(good({ mintRecipient: new Uint8Array(32).fill(1) }), p, PORTICO)).toMatch(
+      /refund address/,
+    );
     expect(checkRefundMessage(good({ amount: 1_900_001n }), p, PORTICO)).toMatch(/amount/);
   });
   it("refuses garbage and non-Base payments", () => {
     expect(checkRefundMessage("0x1234", p, PORTICO)).toMatch(/not a Circle burn/);
-    expect(checkRefundMessage(good(), { ...p, origin: { kind: "stellar", from: "G" } }, PORTICO)).toMatch(/came from Stellar/);
+    expect(checkRefundMessage(good(), { ...p, origin: { kind: "stellar", from: "G" } }, PORTICO)).toMatch(
+      /came from Stellar/,
+    );
   });
 });
 
@@ -124,7 +143,15 @@ describe("with the contract unset", () => {
 
 describe("refunds to other chains", () => {
   it("refuses a payment from a chain Portico does not relay to", () => {
-    const p: Payment = { to: null, amount: 19_000_000n, charge: 0n, maxCharge: 0n, origin: { kind: "cctp", domain: 5, refundTo: "0x" + "11".repeat(32) }, deadline: 0, status: "Waiting" };
+    const p: Payment = {
+      to: null,
+      amount: 19_000_000n,
+      charge: 0n,
+      maxCharge: 0n,
+      origin: { kind: "cctp", domain: 5, refundTo: "0x" + "11".repeat(32) },
+      deadline: 0,
+      status: "Waiting",
+    };
     expect(checkRefundMessage(makeMessage({ src: 27, dst: 5 }), p, PORTICO)).toMatch(/does not relay/);
   });
 });

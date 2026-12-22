@@ -18,13 +18,19 @@ const need = (n) => {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
-const vite = await createServer({ server: { middlewareMode: true }, appType: "custom", logLevel: "error", optimizeDeps: { noDiscovery: true } });
+const vite = await createServer({
+  server: { middlewareMode: true },
+  appType: "custom",
+  logLevel: "error",
+  optimizeDeps: { noDiscovery: true },
+});
 const load = (p) => vite.ssrLoadModule(p);
 try {
   const [cfg, amt, st, base, iris, gasless, trk, hook] = await Promise.all(
-    ["config", "amounts", "stellar", "base", "iris", "gasless", "track", "hook"].map((m) => load(`/src/lib/${m}.ts`)),
+    ["config", "amounts", "stellar", "evm", "iris", "gasless", "track", "hook"].map((m) => load(`/src/lib/${m}.ts`)),
   );
   if (!cfg.portico()) throw new Error("Set VITE_PORTICO to the deployed contract id.");
+  if (cfg.IS_MAINNET) throw new Error("This script spends test money only. Unset VITE_NETWORK.");
   const src = cfg.sourceByKey(process.env.E2E_FROM ?? "base");
   if (!src) throw new Error(`E2E_FROM must be one of ${cfg.SOURCES.map((s) => s.key).join(", ")}.`);
   const senderKey = process.env.E2E_SENDER_KEY || need("PRACTICE_BASE_KEY");
@@ -41,7 +47,9 @@ try {
 
   const refundMode = args.has("--refund");
   const lateMode = args.has("--late");
-  const recipientKp = process.env.E2E_RECIPIENT_SECRET ? Keypair.fromSecret(process.env.E2E_RECIPIENT_SECRET) : Keypair.random();
+  const recipientKp = process.env.E2E_RECIPIENT_SECRET
+    ? Keypair.fromSecret(process.env.E2E_RECIPIENT_SECRET)
+    : Keypair.random();
   const to = recipientKp.publicKey();
   log("recipient", to, "status", await st.addressStatus(to));
   const amount6 = BigInt(process.env.E2E_AMOUNT ?? 5) * 1_000000n;
@@ -51,9 +59,12 @@ try {
 
   // Burn on the source chain, wait for Circle, land on Stellar.
   const pay = async (q, window) => {
-    const plan = await base.planBurn({ to, amount6, maxCharge7: q.charge * 2n || 1_0000000n, window, refundEvm: sender }, src);
+    const plan = await base.planBurn(
+      { to, amount6, maxCharge7: q.charge * 2n || 1_0000000n, window, refundEvm: sender },
+      src,
+    );
     const burn = await gasless.burnGasless(senderKey, plan, src);
-    log("burn", base.baseTx(burn, src));
+    log("burn", base.txLink(burn, src));
 
     let t;
     for (let i = 0; i < 120; i++) {
@@ -83,7 +94,8 @@ try {
     log(`waiting ${wait}s for the claim window to close`);
     await sleep(wait * 1000);
   };
-  const usdcOf = async () => BigInt((await st.horizon().loadAccount(to)).balances.find((b) => b.asset_code === "USDC").balance.replace(".", ""));
+  const usdcOf = async () =>
+    BigInt((await st.horizon().loadAccount(to)).balances.find((b) => b.asset_code === "USDC").balance.replace(".", ""));
 
   if (!refundMode) {
     if (lateMode) await waitForClose();
@@ -114,16 +126,27 @@ try {
       if (m2.status === "complete") break;
       await sleep(5000);
     }
-    if (m2.status !== "complete") throw new Error("Circle did not attest the refund in time. Re-run the Base step with api/refund.");
+    if (m2.status !== "complete")
+      throw new Error("Circle did not attest the refund in time. Re-run the Base step with api/refund.");
     const { encodeFunctionData, parseAbi } = await import("viem");
-    const data = encodeFunctionData({ abi: parseAbi(["function receiveMessage(bytes message, bytes attestation) returns (bool)"]), functionName: "receiveMessage", args: [m2.message, m2.attestation] });
-    const baseTx = await gasless.sendCalls(need("RELAYER_BASE_KEY"), [{ to: src.transmitter, data }], src);
-    log("refund minted on", src.name, base.baseTx(baseTx, src));
+    const data = encodeFunctionData({
+      abi: parseAbi(["function receiveMessage(bytes message, bytes attestation) returns (bool)"]),
+      functionName: "receiveMessage",
+      args: [m2.message, m2.attestation],
+    });
+    const txLink = await gasless.sendCalls(need("RELAYER_BASE_KEY"), [{ to: src.transmitter, data }], src);
+    log("refund minted on", src.name, base.txLink(txLink, src));
     const t2 = await trk.track(t0Burn, undefined, src.key);
     log("tracker says", t2.state);
     if (t2.state !== "refunded") throw new Error("The tracker does not see the refund as home.");
     const after = await gasless.usdcBalance(sender, src);
-    log("sender USDC before", amt.fmtBase(before), "after", amt.fmtBase(after), "(gas is paid in USDC, so expect a small difference plus any charge)");
+    log(
+      "sender USDC before",
+      amt.fmtBase(before),
+      "after",
+      amt.fmtBase(after),
+      "(gas is paid in USDC, so expect a small difference plus any charge)",
+    );
   }
 } finally {
   await vite.close();

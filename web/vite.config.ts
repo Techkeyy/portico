@@ -40,7 +40,13 @@ function networkText(): Plugin {
       const env = { ...loadEnv(mode, c.root ?? process.cwd(), ""), ...process.env };
       net = checkSettings(env.VITE_NETWORK, env.VITE_PORTICO);
     },
-    transformIndexHtml: { order: "pre", handler: (html) => (net === "mainnet" ? html.replaceAll(" Testnet.", "").replaceAll("Base, Ethereum, Arbitrum or Optimism", "Base") : html) },
+    transformIndexHtml: {
+      order: "pre",
+      handler: (html) =>
+        net === "mainnet"
+          ? html.replaceAll(" Testnet.", "").replaceAll("Base, Ethereum, Arbitrum or Optimism", "Base")
+          : html,
+    },
   };
 }
 
@@ -49,5 +55,8 @@ export default defineConfig({
   envDir: process.env.VITEST ? false : undefined,
   plugins: [react(), networkText(), ...(process.env.VITEST ? [] : [localApi()])],
   // Tests run as if the contract were deployed at the Circle messenger's id (any valid C address).
-  test: { include: ["test/**/*.test.ts"], env: { VITE_PORTICO: "CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP" } },
+  test: {
+    include: ["test/**/*.test.ts"],
+    env: { VITE_PORTICO: "CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP" },
+  },
 } as never);

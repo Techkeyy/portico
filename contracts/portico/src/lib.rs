@@ -91,7 +91,9 @@ fn save_new(e: &Env, id: &BytesN<32>, p: &Payment) {
     let secs = p.deadline - e.ledger().timestamp() + 86400;
     let ledgers = (secs / MIN_LEDGER_SECS) as u32;
     let ttl = ledgers.min(e.storage().max_ttl());
-    e.storage().persistent().extend_ttl(&Key::Payment(id.clone()), ttl, ttl);
+    e.storage()
+        .persistent()
+        .extend_ttl(&Key::Payment(id.clone()), ttl, ttl);
 }
 
 fn waiting(e: &Env, id: &BytesN<32>) -> Payment {
@@ -111,7 +113,12 @@ fn window_secs(w: u32) -> u64 {
 }
 
 /// True if a transfer succeeded; a failure rolls back and is not an error here.
-fn sent(r: Result<Result<(), soroban_sdk::ConversionError>, Result<soroban_sdk::Error, soroban_sdk::InvokeError>>) -> bool {
+fn sent(
+    r: Result<
+        Result<(), soroban_sdk::ConversionError>,
+        Result<soroban_sdk::Error, soroban_sdk::InvokeError>,
+    >,
+) -> bool {
     matches!(r, Ok(Ok(())))
 }
 
@@ -121,7 +128,12 @@ fn settle(e: &Env, id: &BytesN<32>, p: &mut Payment, relayer: &Address) {
     let to = p.to.clone().unwrap();
     if sent(usdc(e).try_transfer(&me, &to, &p.amount)) {
         p.status = Status::Delivered;
-        Delivered { id: id.clone(), recipient: to, amount: p.amount }.publish(e);
+        Delivered {
+            id: id.clone(),
+            recipient: to,
+            amount: p.amount,
+        }
+        .publish(e);
     } else {
         set_up(e, id, p, relayer);
     }
@@ -143,8 +155,12 @@ fn set_up(e: &Env, id: &BytesN<32>, p: &mut Payment, relayer: &Address) -> bool 
     }
     let tip = tip(e);
     let cost = need + tip;
-    let Some(price) = pricing::fresh(e) else { return false };
-    let Some(charge) = pricing::usdc_for_xlm(cost, price, true) else { return false };
+    let Some(price) = pricing::fresh(e) else {
+        return false;
+    };
+    let Some(charge) = pricing::usdc_for_xlm(cost, price, true) else {
+        return false;
+    };
     if native.balance(&me) < cost || charge > p.max_charge || charge >= p.amount {
         return false;
     }
@@ -157,18 +173,31 @@ fn set_up(e: &Env, id: &BytesN<32>, p: &mut Payment, relayer: &Address) -> bool 
     p.amount -= charge;
     p.charge = charge;
     set_till(e, till(e) + charge);
-    SetUp { id: id.clone(), recipient: to, need_xlm: need, charge }.publish(e);
+    SetUp {
+        id: id.clone(),
+        recipient: to,
+        need_xlm: need,
+        charge,
+    }
+    .publish(e);
     true
 }
 
 /// Pay out a waiting payment; fails if the recipient still cannot hold USDC.
 fn pay_out(e: &Env, id: &BytesN<32>) -> i128 {
     let mut p = waiting(e, id);
-    let Some(to) = p.to.clone() else { panic_with_error!(e, Error::NoRecipient) };
+    let Some(to) = p.to.clone() else {
+        panic_with_error!(e, Error::NoRecipient)
+    };
     p.status = Status::Delivered;
     save(e, id, &p);
     usdc(e).transfer(&e.current_contract_address(), &to, &p.amount);
-    Delivered { id: id.clone(), recipient: to, amount: p.amount }.publish(e);
+    Delivered {
+        id: id.clone(),
+        recipient: to,
+        amount: p.amount,
+    }
+    .publish(e);
     p.amount
 }
 
@@ -209,8 +238,11 @@ impl Portico {
         let landing = message::parse(&e, &message, &addr(&e, Key::Messenger), &me);
         let token = usdc(&e);
         let before = token.balance(&me);
-        TransmitterClient::new(&e, &addr(&e, Key::Transmitter))
-            .receive_message(&me, &message, &attestation);
+        TransmitterClient::new(&e, &addr(&e, Key::Transmitter)).receive_message(
+            &me,
+            &message,
+            &attestation,
+        );
         let minted = token.balance(&me) - before;
         if minted <= 0 {
             panic_with_error!(&e, Error::NothingMinted);
@@ -221,8 +253,17 @@ impl Portico {
         let now = e.ledger().timestamp();
         let (to, refund_to, max_charge, deadline) = match hook {
             Some(h) => {
-                let refund = if is_zero(&h.refund_to) { landing.sender } else { h.refund_to };
-                (Some(h.to), refund, h.max_charge, now + window_secs(h.window))
+                let refund = if is_zero(&h.refund_to) {
+                    landing.sender
+                } else {
+                    h.refund_to
+                };
+                (
+                    Some(h.to),
+                    refund,
+                    h.max_charge,
+                    now + window_secs(h.window),
+                )
             }
             // No usable recipient: refundable at once.
             None => (None, landing.sender, 0, now),
@@ -237,7 +278,12 @@ impl Portico {
             deadline,
             status: Status::Waiting,
         };
-        Landed { id: id.clone(), recipient: to.clone(), amount: minted }.publish(&e);
+        Landed {
+            id: id.clone(),
+            recipient: to.clone(),
+            amount: minted,
+        }
+        .publish(&e);
         if to.is_some() {
             settle(&e, &id, &mut p, &relayer);
         }
@@ -280,7 +326,12 @@ impl Portico {
             deadline: e.ledger().timestamp() + window_secs(window),
             status: Status::Waiting,
         };
-        Landed { id: id.clone(), recipient: Some(to), amount }.publish(&e);
+        Landed {
+            id: id.clone(),
+            recipient: Some(to),
+            amount,
+        }
+        .publish(&e);
         settle(&e, &id, &mut p, &relayer);
         save_new(&e, &id, &p);
         id
@@ -298,7 +349,9 @@ impl Portico {
     /// The recipient's single signature: open the trustline and take the USDC.
     pub fn claim(e: Env, id: BytesN<32>) -> i128 {
         let p = waiting(&e, &id);
-        let Some(to) = p.to else { panic_with_error!(&e, Error::NoRecipient) };
+        let Some(to) = p.to else {
+            panic_with_error!(&e, Error::NoRecipient)
+        };
         to.require_auth();
         token::StellarAssetClient::new(&e, &addr(&e, Key::Usdc)).trust(&to);
         pay_out(&e, &id)
@@ -346,7 +399,11 @@ impl Portico {
                 }
             }
         }
-        Refunded { id, amount: p.amount }.publish(&e);
+        Refunded {
+            id,
+            amount: p.amount,
+        }
+        .publish(&e);
     }
 
     /// Sell XLM to Portico for USDC out of the till, at the same rate setups charge.
@@ -355,7 +412,9 @@ impl Portico {
         if xlm_amount <= 0 {
             panic_with_error!(&e, Error::BadAmount);
         }
-        let Some(price) = pricing::fresh(&e) else { panic_with_error!(&e, Error::BadPrice) };
+        let Some(price) = pricing::fresh(&e) else {
+            panic_with_error!(&e, Error::BadPrice)
+        };
         let Some(out) = pricing::usdc_for_xlm(xlm_amount, price, false) else {
             panic_with_error!(&e, Error::BadPrice)
         };
@@ -370,7 +429,12 @@ impl Portico {
         xlm(&e).transfer(&from, &me, &xlm_amount);
         usdc(&e).transfer(&me, &from, &out);
         set_till(&e, t - out);
-        Refilled { from, xlm: xlm_amount, usdc: out }.publish(&e);
+        Refilled {
+            from,
+            xlm: xlm_amount,
+            usdc: out,
+        }
+        .publish(&e);
         out
     }
 
@@ -387,11 +451,12 @@ impl Portico {
             (pricing::TARGET_XLM - have).max(0)
         };
         let raw = pricing::last(&e);
-        let price = raw.clone().filter(|p| pricing::usable(&e, p)).map(|p| p.price);
+        let price = raw
+            .clone()
+            .filter(|p| pricing::usable(&e, p))
+            .map(|p| p.price);
         let charge = match price {
-            Some(pr) if need > 0 => {
-                pricing::usdc_for_xlm(need + tip(&e), pr, true).unwrap_or(0)
-            }
+            Some(pr) if need > 0 => pricing::usdc_for_xlm(need + tip(&e), pr, true).unwrap_or(0),
             _ => 0,
         };
         let can_set_up = charge > 0

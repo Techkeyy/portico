@@ -1,4 +1,4 @@
-// Time of day is the claim window. Colours are the DESIGN.md tokens; nothing here is decorative.
+// Time of day is the claim window: morning when money arrives, dusk near the deadline, night when it can go back.
 export const C = {
   sky: "#9CCBF3",
   dusk: "#F3A683",
@@ -41,8 +41,8 @@ export const nightness = (t: number) => smooth(0.62, 0.95, t);
 /** Position of the sun on its arc inside a 560 by 440 picture. */
 export function sunAt(t: number): { x: number; y: number; r: number; visible: number } {
   const p = clamp(t / 0.86);
-  const x = 90 + 380 * p;
-  const y = 230 - 200 * Math.sin(Math.PI * p);
+  const x = 60 + 440 * p; // clear of the roof all the way across
+  const y = 130 - 100 * Math.sin(Math.PI * p);
   return { x, y, r: 26, visible: 1 - smooth(0.78, 0.9, t) };
 }
 

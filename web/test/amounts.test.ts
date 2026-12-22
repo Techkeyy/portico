@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { baseToStellar, feeFromBps, fmtBase, fmtStellar, formatUnits, parseUnits, stellarToBase } from "../src/lib/amounts";
+import {
+  baseToStellar,
+  feeFromBps,
+  fmtBase,
+  fmtStellar,
+  formatUnits,
+  parseUnits,
+  stellarToBase,
+} from "../src/lib/amounts";
 
 describe("amounts", () => {
   it("converts 6 to 7 decimals exactly", () => {
@@ -12,7 +20,8 @@ describe("amounts", () => {
     expect(stellarToBase(9n)).toEqual({ base: 0n, dust: 9n });
   });
   it("round trips base to stellar to base", () => {
-    for (const v of [0n, 1n, 999999n, 123456789n]) expect(stellarToBase(baseToStellar(v))).toEqual({ base: v, dust: 0n });
+    for (const v of [0n, 1n, 999999n, 123456789n])
+      expect(stellarToBase(baseToStellar(v))).toEqual({ base: v, dust: 0n });
   });
   it("parses decimal text", () => {
     expect(parseUnits("12.5", 6)).toBe(12_500000n);

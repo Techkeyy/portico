@@ -38,7 +38,12 @@ fn float_breaks_even_at_a_round_price() {
 
 #[test]
 fn float_breaks_even_within_rounding_at_odd_prices() {
-    for p in [12_345_678_901_234i128, 9_999_999_999_999, 100_000_000, 29_999_999_999_999] {
+    for p in [
+        12_345_678_901_234i128,
+        9_999_999_999_999,
+        100_000_000,
+        29_999_999_999_999,
+    ] {
         check(p);
     }
 }
