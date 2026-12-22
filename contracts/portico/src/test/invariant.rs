@@ -157,7 +157,22 @@ fn run(seed: u64, steps: usize) -> Counts {
                 }
             }
             8 if !ids.is_empty() => {
-                let id = r.pick(&ids);
+                // Half the time any payment, half the time one that is still open and not set up,
+                // because `activate` refuses all others.
+                let open: Vec<BytesN<32>> = ids
+                    .iter()
+                    .filter(|id| {
+                        let p = h.p.payment(id).unwrap();
+                        p.status == Status::Waiting && p.charge == 0 && h.now() < p.deadline
+                    })
+                    .cloned()
+                    .collect();
+                let pool = if r.below(2) == 0 || open.is_empty() {
+                    &ids
+                } else {
+                    &open
+                };
+                let id = r.pick(pool);
                 if h.p.try_activate(&id, &h.relayer).is_ok() {
                     c.activate += 1
                 } else {
@@ -221,8 +236,12 @@ fn run(seed: u64, steps: usize) -> Counts {
 #[test]
 fn balance_always_covers_till_plus_waiting() {
     let mut total = Counts::default();
-    for seed in [1u64, 42, 987654321, 0xDEADBEEF] {
-        let c = run(seed, 250);
+    let runs: Vec<_> = [1u64, 42, 987654321, 0xDEADBEEF]
+        .into_iter()
+        .map(|seed| (seed, std::thread::spawn(move || run(seed, 250))))
+        .collect();
+    for (seed, t) in runs {
+        let c = t.join().unwrap();
         std::println!("seed {seed}: {c:?}");
         total.send += c.send;
         total.land += c.land;

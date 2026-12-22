@@ -15,6 +15,7 @@ pub enum Error {
     NothingDone = 9,
     BadPrice = 10,
     TillTooSmall = 11,
+    TooLate = 12,
 }
 
 #[contracttype]

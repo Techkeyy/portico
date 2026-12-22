@@ -123,7 +123,8 @@ fn sent(
 }
 
 /// Pay the recipient if they can hold USDC, else try to set the account up.
-fn settle(e: &Env, id: &BytesN<32>, p: &mut Payment, relayer: &Address) {
+/// Returns whether anything was done.
+fn settle(e: &Env, id: &BytesN<32>, p: &mut Payment, relayer: &Address) -> bool {
     let me = e.current_contract_address();
     let to = p.to.clone().unwrap();
     if sent(usdc(e).try_transfer(&me, &to, &p.amount)) {
@@ -134,8 +135,9 @@ fn settle(e: &Env, id: &BytesN<32>, p: &mut Payment, relayer: &Address) {
             amount: p.amount,
         }
         .publish(e);
+        true
     } else {
-        set_up(e, id, p, relayer);
+        set_up(e, id, p, relayer)
     }
 }
 
@@ -337,10 +339,15 @@ impl Portico {
         id
     }
 
-    /// Retry the account setup for a waiting payment that has not had one.
+    /// Try again what the landing could not do: pay the recipient in full if they can
+    /// hold USDC by now, else set the account up. Not after the deadline, when the
+    /// money belongs to the sender.
     pub fn activate(e: Env, id: BytesN<32>, relayer: Address) {
         let mut p = waiting(&e, &id);
-        if p.to.is_none() || !set_up(&e, &id, &mut p, &relayer) {
+        if e.ledger().timestamp() >= p.deadline {
+            panic_with_error!(&e, Error::TooLate);
+        }
+        if p.to.is_none() || !settle(&e, &id, &mut p, &relayer) {
             panic_with_error!(&e, Error::NothingDone);
         }
         save(&e, &id, &p);

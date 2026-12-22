@@ -83,9 +83,9 @@ describe("stellar helpers", () => {
     expect(explainError(new Error("Failed to fetch"))).toMatch(/Network/);
     expect(explainError(new Error("Account not found: G..."))).toMatch(/does not exist yet/);
   });
-  it("has a sentence for every contract error 1 to 11", () => {
-    for (let i = 1; i <= 11; i++) expect(CONTRACT_ERRORS[i]).toMatch(/\.$/);
-    expect(Object.keys(CONTRACT_ERRORS).length).toBe(11);
+  it("has a sentence for every contract error 1 to 12", () => {
+    for (let i = 1; i <= 12; i++) expect(CONTRACT_ERRORS[i]).toMatch(/\.$/);
+    expect(Object.keys(CONTRACT_ERRORS).length).toBe(12);
     for (const v of Object.values(CONTRACT_ERRORS)) expect(v).not.toMatch(/\u2014/);
   });
   it("detects a stale sequence number", () => {
@@ -127,7 +127,7 @@ describe("network choice", () => {
     for (const v of ["Mainnet", "public", "main", " mainnet"]) expect(() => pickNetwork(v)).toThrow(/VITE_NETWORK/);
   });
   it("refuses the testnet contract on mainnet", () => {
-    const c = "CCENLIZKYNXOZWMHFTCEJ25KZ6PE63PQB64225T3YF3TRZYEVCIN5IMA";
+    const c = "CA6LVXJJLABIKXR3LA6QO22ZB4NMGRGCIUIOXCIXI722WIH6KX2ESXVE";
     expect(() => checkSettings("mainnet", c)).toThrow(/testnet contract/);
     expect(checkSettings("testnet", c)).toBe("testnet");
     expect(checkSettings("mainnet", undefined)).toBe("mainnet");

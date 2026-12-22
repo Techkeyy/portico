@@ -26,8 +26,10 @@ const vite = await createServer({
 });
 const load = (p) => vite.ssrLoadModule(p);
 try {
-  const [cfg, amt, st, base, iris, gasless, trk, hook] = await Promise.all(
-    ["config", "amounts", "stellar", "evm", "iris", "gasless", "track", "hook"].map((m) => load(`/src/lib/${m}.ts`)),
+  const [cfg, amt, st, base, iris, gasless, trk, hook, clock] = await Promise.all(
+    ["config", "amounts", "stellar", "evm", "iris", "gasless", "track", "hook", "clock"].map((m) =>
+      load(`/src/lib/${m}.ts`),
+    ),
   );
   if (!cfg.portico()) throw new Error("Set VITE_PORTICO to the deployed contract id.");
   if (cfg.IS_MAINNET) throw new Error("This script spends test money only. Unset VITE_NETWORK.");
@@ -90,7 +92,7 @@ try {
   const { id, p } = await pay(quote, refundMode || lateMode ? 600 : 0);
   const t0Burn = lastBurn;
   const waitForClose = async () => {
-    const wait = Math.max(0, p.deadline - Math.floor(Date.now() / 1000)) + 5;
+    const wait = Math.max(0, p.deadline - clock.networkNow()) + 5;
     log(`waiting ${wait}s for the claim window to close`);
     await sleep(wait * 1000);
   };

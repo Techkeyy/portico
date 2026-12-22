@@ -1,6 +1,6 @@
 # Portico
 
-**[Live site](https://portico-topaz.vercel.app)** · **[A real payment](https://portico-topaz.vercel.app/pay/0xcc6375885639da9c105309a250e6bfd90919a3aaaeb8c215bee63d6fcdec2d94)** · **[Contract](https://stellar.expert/explorer/testnet/contract/CCENLIZKYNXOZWMHFTCEJ25KZ6PE63PQB64225T3YF3TRZYEVCIN5IMA)** · [Spec](docs/SPEC.md) · [Security review](docs/SECURITY.md)
+**[Live site](https://portico-topaz.vercel.app)** · **[A real payment](https://portico-topaz.vercel.app/pay/0xc03b874225940455c3ca8ca07566472d809c240c55c14cfe816452caf7ab04cc)** · **[Contract](https://stellar.expert/explorer/testnet/contract/CA6LVXJJLABIKXR3LA6QO22ZB4NMGRGCIUIOXCIXI722WIH6KX2ESXVE)** · [Spec](docs/SPEC.md) · [Security review](docs/SECURITY.md)
 
 **Pay someone in USDC on Stellar before they have ever used Stellar.** You send from Base, Ethereum, Arbitrum or Optimism. The payment opens their account, waits safely, and is theirs with one signature. If they never claim it, it goes back to you on the chain it came from.
 
@@ -10,7 +10,21 @@
 
 Built for Stellar Hacks: Full Orbit, December 2026. It runs on Stellar testnet and on the Sepolia testnets of Base, Ethereum, Arbitrum and Optimism, with test money only.
 
-**Try it in a minute, no wallet needed:** open [the send page](https://portico-topaz.vercel.app/app), keep "Try it with test money", and press the button. You get a brand new Stellar address, 1 test USDC is sent to it from Base, and you claim it yourself.
+## Run it
+
+**No install, no wallet:** open [the send page](https://portico-topaz.vercel.app/app), keep "Try it with test money", and press the button. You get a brand new Stellar address, 1 test USDC is sent to it from Base, and you claim it yourself.
+
+**On your machine**, with Node 22.12 or newer. No keys needed:
+
+```bash
+git clone https://github.com/Techkeyy/portico
+cd portico/web
+npm install
+cp .env.example .env.local
+npm run dev
+```
+
+Open the address it prints. Quotes, address checks and payment pages read the live testnet. For example, `/pay/0xc03b874225940455c3ca8ca07566472d809c240c55c14cfe816452caf7ab04cc` shows a real payment. Tests, your own keys and your own contract are [further down](#more-ways-to-run-it).
 
 ## Why this exists
 
@@ -72,28 +86,28 @@ You do trust three things: Circle's signature that the USDC was burned, Reflecto
 
 ## Proof
 
-The contract on Stellar testnet: [`CCENLIZKYNXOZWMHFTCEJ25KZ6PE63PQB64225T3YF3TRZYEVCIN5IMA`](https://stellar.expert/explorer/testnet/contract/CCENLIZKYNXOZWMHFTCEJ25KZ6PE63PQB64225T3YF3TRZYEVCIN5IMA). The source here builds to exactly the code that is deployed, and [you can check that](docs/DEPLOY.md).
+The contract on Stellar testnet: [`CA6LVXJJLABIKXR3LA6QO22ZB4NMGRGCIUIOXCIXI722WIH6KX2ESXVE`](https://stellar.expert/explorer/testnet/contract/CA6LVXJJLABIKXR3LA6QO22ZB4NMGRGCIUIOXCIXI722WIH6KX2ESXVE). The source here builds to exactly the code that is deployed, and [you can check that](docs/DEPLOY.md).
 
 **A payment to a never-used address.** I controlled both ends of this test.
 
 | Step | Transaction |
 |---|---|
-| 5 USDC leaves Base | [`0xcc637588...`](https://sepolia.basescan.org/tx/0xcc6375885639da9c105309a250e6bfd90919a3aaaeb8c215bee63d6fcdec2d94) |
-| It lands, and the account is created in the same transaction | [`470c7497...`](https://stellar.expert/explorer/testnet/tx/470c7497bf864e019520b83c2f9e8e0d994c0a1e1ed626b71c620f9487577600) |
-| The recipient signs once and holds 4.7190093 USDC and 1.998 XLM | [`a4da1ddd...`](https://stellar.expert/explorer/testnet/tx/a4da1ddd2487a9e07631a61628335f050f006b91fead6ef35689456fbc22470a) |
+| 5 USDC leaves Base | [`0xc03b8742...`](https://sepolia.basescan.org/tx/0xc03b874225940455c3ca8ca07566472d809c240c55c14cfe816452caf7ab04cc) |
+| It lands, and the account is created in the same transaction | [`9e95d302...`](https://stellar.expert/explorer/testnet/tx/9e95d30218d744bdd88c858c7b981f7e7e3c2dea4eaef6f6e3c48be2543dbe2e) |
+| The recipient signs once and holds 4.7407897 USDC and 1.998 XLM | [`f131b0b8...`](https://stellar.expert/explorer/testnet/tx/f131b0b8fc70cdee519d3a9b69da02b0571aa4465cb2d961849bdb42179c8692) |
 
 **A payment nobody claimed.** Sent with a 10 minute window, then left alone.
 
 | Step | Transaction |
 |---|---|
-| 5 USDC leaves Base | [`0x4bd5fa93...`](https://sepolia.basescan.org/tx/0x4bd5fa93c77ae52b8e2226e096d9f44d1784952c3831097bcf68f63a9838afd2) |
-| It lands, the account is created, and the USDC waits | [`6ca5b39a...`](https://stellar.expert/explorer/testnet/tx/6ca5b39a86e840fb8aeb949a408a2530f79534c388e3458d3a02cac6f2434279) |
-| The window closes and Portico sends it back | [`ae742809...`](https://stellar.expert/explorer/testnet/tx/ae742809c71794933bbd08c991518b0ec86f318025ba95df12d26d500bae29bd) |
-| 4.719068 USDC is minted to the sender on Base | [`0xf640819d...`](https://sepolia.basescan.org/tx/0xf640819df43aa3a8111aa378fd3fa60861dd0e5cc50c7c285c52bf91e2308f1c) |
+| 5 USDC leaves Base | [`0x1ebe25a6...`](https://sepolia.basescan.org/tx/0x1ebe25a69eb95d4e4273de30b26963458f5b56f85518d6b2e98aa43f76649cc7) |
+| It lands, the account is created, and the USDC waits | [`6f2a46ba...`](https://stellar.expert/explorer/testnet/tx/6f2a46ba82a031e1cc2e7d99c7e4a816af3e46d0e2835eedfc18a4bb342d5da7) |
+| The window closes and Portico sends it back | [`d11672c5...`](https://stellar.expert/explorer/testnet/tx/d11672c579bbc6a6dd9badc8f299117b6ec990b436c14e278b1e50e03a431ce9) |
+| 4.740789 USDC is minted to the sender on Base | [`0x6a98eea8...`](https://sepolia.basescan.org/tx/0x6a98eea839b53dcedb4db4bcc842063e8887f6a9c4d3d27b96f93dba5dab7a68) |
 
-The missing 0.28 USDC paid for the 2 XLM that opened the account, and for landing the payment.
+The missing 0.26 USDC paid for the 2 XLM that opened the account, and for landing the payment.
 
-**From the other chains.** The contract does not care where the USDC was burned, so adding a chain was a change to the site and the server, not to the contract. One run from each:
+**From the other chains.** The contract does not care where the USDC was burned, so adding a chain was a change to the site and the server, not to the contract. One run from each, on the contract before the last fix. The fix did not change landing, claiming or refunding:
 
 | Chain | Paid | Landed on Stellar | Ended |
 |---|---|---|---|
@@ -103,19 +117,7 @@ The missing 0.28 USDC paid for the 2 XLM that opened the account, and for landin
 
 Each sent 2 USDC.
 
-## How to run
-
-You need Node 22.12 or newer. No keys and no wallet are needed to look around.
-
-```bash
-git clone https://github.com/Techkeyy/portico
-cd portico/web
-npm install
-cp .env.example .env.local
-npm run dev
-```
-
-Open the address it prints. Quotes, address checks and payment pages read the live testnet. For example, `/pay/0xcc6375885639da9c105309a250e6bfd90919a3aaaeb8c215bee63d6fcdec2d94` shows the first payment above.
+## More ways to run it
 
 **Tests**, from the top folder. The contract tests need Rust 1.95 and take a few minutes.
 
@@ -154,7 +156,7 @@ There is no database. A payment page needs only the transaction hash: the sender
 
 ## How I tried to break it
 
-56 contract tests and 92 web tests, run on every push. The contract tests use Stellar's real token contract and mocks for Circle and Reflector. The live transactions above cover the real ones.
+58 contract tests and 92 web tests, run on every push. The contract tests use Stellar's real token contract and mocks for Circle and Reflector. The live transactions above cover the real ones.
 
 | Attempt | Result | Test |
 |---|---|---|
@@ -168,11 +170,12 @@ There is no database. A payment page needs only the transaction hash: the sender
 | The payment's instructions are damaged | It can go back at once | `every_malformed_shape_becomes_refundable` |
 | Circle refuses the refund | Nothing changes, and it works later | `a_refund_that_circle_refuses_changes_nothing_and_works_later` |
 | 1,000 random steps, checked after each | It always held what it owed | `balance_always_covers_till_plus_waiting` |
-| **Open the account after the deadline** | **Works, and should not.** The sender loses the setup cost, never more than their maximum | `a_late_activate_costs_the_sender_the_charge_and_no_more` |
+| Open the account after the deadline, at the sender's cost | Refused. **It worked in my first release**, so this contract replaces it | `activate_after_the_deadline_fails_and_the_sender_gets_everything_back` |
+| Charge a recipient who no longer needs a setup | They are paid in full, nothing charged | `activate_pays_a_recipient_who_can_now_hold_usdc_and_charges_nothing` |
 
 **The contract always holds at least its own earnings plus every waiting payment.**
 
-The last attempt is a real weakness, found after deployment. It needs a setup that failed first, and nobody can take the payment itself. The fix is one line in the next deployment. Details are in [SECURITY.md](docs/SECURITY.md), which is my own review and not an outside audit.
+The last two are gaps I found in my own review after release. They could cost a sender the setup charge, never the payment. The contract cannot be upgraded, so I deployed a fixed one. Details are in [SECURITY.md](docs/SECURITY.md), which is my own review and not an outside audit.
 
 **What live testing caught:** in the first deployment each landing cost its submitter about 0.8 XLM in storage fees and paid back 0.1, so nobody else would have had a reason to submit one. Later, a claim failed on a computer whose clock was five hours slow, so Portico now takes the time from Stellar and not from the device.
 

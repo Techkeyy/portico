@@ -13,6 +13,7 @@ export const CONTRACT_ERRORS: Record<number, string> = {
   9: "Nothing needed doing for this payment, so nothing changed. The money is where it was.",
   10: "Portico has no fresh XLM price right now. No money moved. Try again in a few minutes.",
   11: "Portico does not hold enough earned USDC for that swap. No money moved.",
+  12: "The claim window has closed, so no account can be opened from this payment now. The money can still be claimed or sent back.",
 };
 
 export function explainError(e: unknown): string {

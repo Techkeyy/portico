@@ -53,7 +53,7 @@ All are callable by anyone; only `send`, `claim` and `refill` need a signature.
 2. `send(from, to, amount, max_charge, window, relayer) -> BytesN<32>`: `from` signs. Same thing for a sender already on Stellar. `to` must not be Portico or the USDC contract.
 3. `settle` (internal): `try_transfer` the USDC to the recipient. Success: Delivered. Failure: stays Waiting, then `set_up`. A failed delivery or setup never reverts a landing.
 4. `set_up` (internal, at most once per payment, only for G recipients): `have` = 0 if the account does not exist, else its XLM balance. `need = TARGET_XLM - have`; nothing to do if `need <= 0`. `charge = ceil((need + tip) * price * 1.05)`. Skip, without failing, when: the price is missing, not positive, in the future or older than MAX_PRICE_AGE; the contract's XLM balance is below `need + tip`; `charge > max_charge`; `charge >= amount`. Otherwise send `need` XLM to the recipient (this creates the account), `tip` to `relayer` with `try_transfer` (if it fails the tip stays in the float), move `charge` from the payment to `till`.
-5. `activate(id, relayer)`: retry `set_up` for a Waiting payment that has not been set up, and pay `relayer` the tip. Errors if nothing was done. It has no deadline check, see the known limits.
+5. `activate(id, relayer)`: try again what the landing could not do, for a Waiting payment before its deadline: `settle` once more, so a recipient who can hold USDC by now is paid in full, and otherwise `set_up` runs and `relayer` gets the tip. At or after the deadline it fails, because the money then belongs to the sender. Errors if nothing was done.
 6. `claim(id) -> i128`: the recipient signs. Calls `usdc.trust(to)` then delivers. This is the single signature.
 7. `deliver(id) -> i128`: no signature. Works once the recipient can hold USDC. Only ever pays `to`.
 8. `refund(id)`: only Waiting, and only when `now >= deadline` (or no recipient). `Stellar(from)`: transfer back. `Cctp(domain, refund_to)`: `messenger.deposit_for_burn(self, amount, domain, refund_to, usdc, zero destination caller, max_fee, 2000)`, with `max_fee` 0 unless the messenger has a minimum fee. CCTP has 6 decimals, so up to 0.0000009 USDC of dust moves to `till`.
@@ -79,6 +79,7 @@ Donations: XLM sent to the contract joins the float for good.
 | 9 | `NothingDone` | `activate` had nothing to do |
 | 10 | `BadPrice` | No fresh price for `refill` |
 | 11 | `TillTooSmall` | `refill` asks for more USDC than the contract has earned |
+| 12 | `TooLate` | `activate` after the claim window closed |
 
 ## Payoff table
 
@@ -107,6 +108,5 @@ Every row has a test, named `row_...` in [`src/test/payoff.rs`](../contracts/por
 - An account holding 2 XLM or more that is fully tied up in reserves cannot open a trustline; it is refunded.
 - The burn on the origin chain must name Portico as destination caller. If it does not, anyone can mint it around `land`, and that USDC is stranded in the contract. The site always sets it.
 - Refunds go to the 32-byte address the sender gave. On chains where USDC needs a token account, the sender must give that account.
-- `activate` works after the deadline too, as long as nobody has refunded. So on a payment that was never set up, a stranger can still open the account late and take the tip, and the sender gets back the amount minus the charge. The loss is never more than the `max_charge` the sender chose, and a payment that was already set up is not affected. The fix is one deadline check, for the next deployment. Test: `a_late_activate_costs_the_sender_the_charge_and_no_more`.
 - A recipient that is a contract is paid at once. If that contract cannot move tokens, the money stays in it.
 - The float buys and sells at a price up to 30 minutes old. A move of more than 5% inside that time can be traded against the float or the till. The loss is limited to those two balances and never touches waiting money.

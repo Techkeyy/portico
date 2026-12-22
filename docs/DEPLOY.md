@@ -8,11 +8,11 @@ You need Rust 1.95 with the `wasm32v1-none` target and [Stellar CLI](https://git
 cd contracts/portico
 stellar contract build
 stellar contract fetch --network testnet --out-file deployed.wasm \
-  --id CCENLIZKYNXOZWMHFTCEJ25KZ6PE63PQB64225T3YF3TRZYEVCIN5IMA
+  --id CA6LVXJJLABIKXR3LA6QO22ZB4NMGRGCIUIOXCIXI722WIH6KX2ESXVE
 sha256sum target/wasm32v1-none/release/portico.wasm deployed.wasm
 ```
 
-Both files hash to `8250e78098e7b50572ae37c7c8521f61e2bb10fe61039163dbfbd393c212ed08`.
+Both files hash to `f2dc3efe209a05b02cbda126476828a8223e54246e7f2bddcac77652368e4cc5`.
 
 ## Deploy your own on testnet
 
@@ -34,6 +34,8 @@ stellar contract deploy --network testnet --source deployer \
 | `usdc`, `xlm` | The token contracts of Circle's test USDC and of XLM |
 | `oracle` | Reflector's price feed |
 | `tip` | What a landing that opens an account pays its submitter, in units of 0.0000001 XLM |
+
+On testnet this costs about 390 test XLM, because the contract prepays its storage for as long as the network allows. The first command gives you 10,000.
 
 None of these can be changed later. The contract has no owner.
 

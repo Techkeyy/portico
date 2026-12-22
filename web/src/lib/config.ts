@@ -72,6 +72,7 @@ export const profile = (n: NetworkName): Net => (n === "mainnet" ? MAINNET : TES
 
 /** Our testnet contracts. A mainnet build pointing at one is a settings mistake. */
 const TESTNET_PORTICOS = [
+  "CA6LVXJJLABIKXR3LA6QO22ZB4NMGRGCIUIOXCIXI722WIH6KX2ESXVE",
   "CCENLIZKYNXOZWMHFTCEJ25KZ6PE63PQB64225T3YF3TRZYEVCIN5IMA",
   "CBPWACMHNXBROZXFIVVJBMCDRWSTWMXWG4RQTXL6QCI7N55OK6BBLZAU",
 ];
