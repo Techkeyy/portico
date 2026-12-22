@@ -25,6 +25,8 @@
 
 `activate` now fails after the deadline and pays before it charges. Both tests failed on the old code: `activate_after_the_deadline_fails_and_the_sender_gets_everything_back` and `activate_pays_a_recipient_who_can_now_hold_usdc_and_charges_nothing`. The contract cannot be upgraded, so the fix is a new contract. The old one is `CCENLIZKYNXOZWMHFTCEJ25KZ6PE63PQB64225T3YF3TRZYEVCIN5IMA`.
 
+**Can the old contract still cost somebody?** Not through this site: the site and its server send only to the new one. The old one cannot be switched off, so its gaps would still apply to a payment somebody sent to it directly. On 2026-12-22 it held one waiting payment, a practice payment of mine. Its account is already set up, so neither gap can touch it, and it can go back from 2026-12-26.
+
 Accepted limits are listed at the end of [SPEC.md](SPEC.md).
 
 The tests use Stellar's real token contract, and mocks for Circle and Reflector. Live behaviour with the real ones is proven separately, by transactions.
