@@ -1,6 +1,10 @@
+**Judging Portico? [JUDGE.md](JUDGE.md) is a 3 minute path, with no wallet and no install.**
+
 # Portico
 
 **[Live site](https://portico-topaz.vercel.app)** · **[A real payment](https://portico-topaz.vercel.app/pay/0xc03b874225940455c3ca8ca07566472d809c240c55c14cfe816452caf7ab04cc)** · **[Contract](https://stellar.expert/explorer/testnet/contract/CA6LVXJJLABIKXR3LA6QO22ZB4NMGRGCIUIOXCIXI722WIH6KX2ESXVE)** · [Spec](docs/SPEC.md) · [Security review](docs/SECURITY.md)
+
+**Demo video:** [88 seconds on YouTube](https://youtu.be/hVGZ9XooS-s)
 
 **Pay someone in USDC on Stellar before they have ever used Stellar.** You send from Base, Ethereum, Arbitrum or Optimism. The payment opens their account, waits safely, and is theirs with one signature. If they never claim it, it goes back to you on the chain it came from.
 
@@ -51,6 +55,20 @@ I measured the first two on testnet by simulating the delivery, the second with 
           |                                               |
           +------------- nobody claimed in time ----------+
 ```
+
+## How Portico differs
+
+Three other ways to bring USDC to Stellar, by what their own READMEs say on 23 December 2026: Circle's [`CctpForwarder`](https://github.com/circlefin/stellar-cctp) (and its [examples](https://github.com/circlefin/stellar-cctp/blob/master/examples/README.md)), [Grubstake](https://github.com/tedinroc/grubstake) and [Cuota](https://github.com/Jacksonx28/cuota).
+
+| | Portico | Circle's forwarder | Grubstake | Cuota |
+|---|---|---|---|---|
+| **What it is for** | Paying one person who may never have used Stellar | Moving USDC between chains | Receiving a first deposit in a self-custody wallet | A group paying one named bill |
+| **Who must be online when the money arrives** | Only whoever submits the landing. The recipient can come days later | Someone calls `mint_and_forward`. The recipient needs a USDC line beforehand | The recipient, to sign, usually once, after Circle attests the burn. A relayer submits | Anyone can submit; the site's relayer does. The beneficiary claims later |
+| **What happens if nobody claims** | After the deadline it goes back to the sender, on the chain it came from | There is no claim. Without a USDC line the transfer fails | There is no claim, and the money never sits in the contract. If delivery fails, the same message can be sent again | If the bill misses its target, contributors are refunded on Stellar, not on the source chain. For a bill that met its target, the README does not say |
+| **Which chains** | Base, Ethereum, Arbitrum and Optimism, on testnet | "EVM chains and Stellar" in its examples | Base, on testnet | Base, on testnet. Solana devnet is supported but not yet proven live. Also payments made on Stellar |
+| **Who pays for the new account** | The payment itself, up to a limit the sender sets | Nobody: the account and its line must be there first | The deposit. A relayer advances 1.6 XLM and is repaid in the same transaction | A sponsor service |
+
+Each choice has a price. Grubstake opens the account and the USDC line and delivers in one transaction, and holds nothing. Portico needs a second transaction and a contract that holds the money, and in return the recipient does not have to be there.
 
 ## What it does
 
@@ -107,15 +125,13 @@ The contract on Stellar testnet: [`CA6LVXJJLABIKXR3LA6QO22ZB4NMGRGCIUIOXCIXI722W
 
 The missing 0.26 USDC paid for the 2 XLM that opened the account, and for landing the payment.
 
-**From the other chains.** The contract does not care where the USDC was burned, so adding a chain was a change to the site and the server, not to the contract. One run from each, on the contract before the last fix. The fix did not change landing, claiming or refunding:
+**From the other chains.** The contract does not care where the USDC was burned, so adding a chain was a change to the site and the server, not to the contract. One run from each, 1 USDC to a never-used address:
 
 | Chain | Paid | Landed on Stellar | Ended |
 |---|---|---|---|
-| Ethereum Sepolia | [`0x687b9735...`](https://sepolia.etherscan.io/tx/0x687b9735a73cab9904dc2747153eb93a4c4e01c4745ebf07fe9cca7357316186) | [`708cbce2...`](https://stellar.expert/explorer/testnet/tx/708cbce256dc1dbaf613d0c776882d37844508825262e835a4fff0238c70c96d) | [claimed](https://stellar.expert/explorer/testnet/tx/08fda2ebe00c47d7cf4630f4e6d66c8e691bfa5221f62ca82b9bc377e0d78d9a), 1.7436351 USDC received |
-| OP Sepolia | [`0x872afb8b...`](https://sepolia-optimism.etherscan.io/tx/0x872afb8b09f14c855cd8c98c6a48c48197f975fca28a08d9b998cb5fa806ee70) | [`0f2d1fb0...`](https://stellar.expert/explorer/testnet/tx/0f2d1fb0a709fff0a46f413967a89b361be152510f3e1a45f458361ac5a0665f) | [claimed](https://stellar.expert/explorer/testnet/tx/609ba136328a40d44d3d6802862253241f4afbfaba7f9d24dabed026636c28ba), 1.7438079 USDC received |
-| Arbitrum Sepolia | [`0xb75f31d2...`](https://sepolia.arbiscan.io/tx/0xb75f31d248a7d04660953ddccf69cf702d346187b542af163eb9eb2601caf937) | [`586cc588...`](https://stellar.expert/explorer/testnet/tx/586cc588e6d0c646766889a8bf56e8398d39a7dbb684e00e81903240b7f20286) | never claimed: [refunded](https://stellar.expert/explorer/testnet/tx/59c0d4b5717c213115a8d0bf1dd42e06eda831e1b505bd9f9e3bf5eb155cc234), [1.743526 USDC minted back on Arbitrum](https://sepolia.arbiscan.io/tx/0x319986f437bb1a4be9fdf167a4199ebb3ca5cf89c9c9c5c0ad6da0313c88bca8) |
-
-Each sent 2 USDC.
+| Ethereum Sepolia | [`0x6d34b4a2...`](https://sepolia.etherscan.io/tx/0x6d34b4a24fa470889cd54196a4381e76ca61630741693abd4498e6dd6cb027b2) | [`8cd8b205...`](https://stellar.expert/explorer/testnet/tx/8cd8b205419cefe73bd66f71ab5e070ceba28b0e6709e549468e89ca4871c55c) | [claimed](https://stellar.expert/explorer/testnet/tx/f74103bf3d9adb428c03115c78297358a508de8775863ec85f5d8c47679d129b), 0.737779 USDC received |
+| OP Sepolia | [`0xe17b3d2b...`](https://sepolia-optimism.etherscan.io/tx/0xe17b3d2bf6cbe19c96403f968b18a9319d26fa8e11d8f14995a5c2a07908c687) | [`4424d9e2...`](https://stellar.expert/explorer/testnet/tx/4424d9e2fd4d6510237cc5342eb57e302e97dc0d7ca44d92f9e5947c329c0448) | [claimed](https://stellar.expert/explorer/testnet/tx/24bbe545da51b128f3f7d4099b115bd0095e1b9a3069c7cc2808bb0e351aeb11), 0.737749 USDC received |
+| Arbitrum Sepolia | [`0x34ce12b7...`](https://sepolia.arbiscan.io/tx/0x34ce12b703008281e0e60f09f9e55d065fa9e5bf3c4e2b31e728c2b3db7043bf) | [`849c9e1d...`](https://stellar.expert/explorer/testnet/tx/849c9e1d8e158c6d8044199bebcd43293e73220da6a70ee5f981a1669d07bf9b) | never claimed: [refunded](https://stellar.expert/explorer/testnet/tx/f9fc0566a5ead967079bf319c46ae7754932b0bedf4ce34b1d096b28be6339ac), [0.737749 USDC minted back on Arbitrum](https://sepolia.arbiscan.io/tx/0x19d82850a7d29304c378b03c7d06e64354eaaa75a92c00db80e99763f7e35d4d) |
 
 ## More ways to run it
 
@@ -132,6 +148,7 @@ Each sent 2 USDC.
 |---|---|
 | `npm run e2e` | A whole payment from the command line: pay, land, claim, check the balances |
 | `npm run e2e -- --refund` | Pays, waits 10 minutes, refunds, and checks the money is back |
+| `npm run challenge` | Attacks the live contract and prints each refusal. Needs no keys: [one run](docs/challenge-run.md) |
 | `npm run compare` | Shows what happens to the same payment without Portico |
 
 Set `E2E_FROM` to `eth`, `arb` or `op` to pay from another chain.
@@ -157,6 +174,8 @@ There is no database. A payment page needs only the transaction hash: the sender
 ## How I tried to break it
 
 58 contract tests and 92 web tests, run on every push. The contract tests use Stellar's real token contract and mocks for Circle and Reflector. The live transactions above cover the real ones.
+
+Five of these attacks also run against the live contract, with the real Circle: `npm run challenge` in `web/`. [One run's output](docs/challenge-run.md) ends with "5 of 5 attacks refused".
 
 | Attempt | Result | Test |
 |---|---|---|

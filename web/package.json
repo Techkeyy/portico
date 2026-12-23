@@ -10,6 +10,7 @@
     "test": "vitest run",
     "e2e": "node --env-file-if-exists=.env.local scripts/e2e.mjs",
     "compare": "node --env-file-if-exists=.env.local scripts/compare.mjs",
+    "challenge": "node --env-file-if-exists=.env.local scripts/challenge.mjs",
     "nodecheck": "node scripts/node-check.mjs",
     "bundle-report": "node scripts/bundle-report.mjs"
   },
