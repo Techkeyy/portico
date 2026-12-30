@@ -6,7 +6,9 @@
 
 **Demo video:** [88 seconds on YouTube](https://youtu.be/hVGZ9XooS-s)
 
-**Pay someone in USDC on Stellar before they have ever used Stellar.** You send from Base, Ethereum, Arbitrum or Optimism. The payment opens their account, waits safely, and is theirs with one signature. If they never claim it, it goes back to you on the chain it came from.
+**Pay someone's Stellar address, even if they've never used it. If they never claim, the money comes back to you, minus the small setup cost.**
+
+You send USDC from Base, Ethereum, Arbitrum or Optimism. They don't have to do anything first, or be online when it arrives: the payment opens their account and waits. One signature makes it theirs. Unclaimed money returns to the chain it came from.
 
 > *"Why can't I send USDC to a brand new Stellar address?"*
 
@@ -58,17 +60,16 @@ I measured the first two on testnet by simulating the delivery, the second with 
 
 ## How Portico differs
 
-Three other ways to bring USDC to Stellar, by what their own READMEs say on 23 December 2026: Circle's [`CctpForwarder`](https://github.com/circlefin/stellar-cctp) (and its [examples](https://github.com/circlefin/stellar-cctp/blob/master/examples/README.md)), [Grubstake](https://github.com/tedinroc/grubstake) and [Cuota](https://github.com/Jacksonx28/cuota).
+Portico is built for the person sending. The standard way to bring USDC to Stellar is Circle's [`CctpForwarder`](https://github.com/circlefin/stellar-cctp), which expects the recipient to be ready first.
 
-| | Portico | Circle's forwarder | Grubstake | Cuota |
-|---|---|---|---|---|
-| **What it is for** | Paying one person who may never have used Stellar | Moving USDC between chains | Receiving a first deposit in a self-custody wallet | A group paying one named bill |
-| **Who must be online when the money arrives** | Only whoever submits the landing. The recipient can come days later | Someone calls `mint_and_forward`. The recipient needs a USDC line beforehand | The recipient, to sign, usually once, after Circle attests the burn. A relayer submits | Anyone can submit; the site's relayer does. The beneficiary claims later |
-| **What happens if nobody claims** | After the deadline it goes back to the sender, on the chain it came from | There is no claim. Without a USDC line the transfer fails | There is no claim, and the money never sits in the contract. If delivery fails, the same message can be sent again | If the bill misses its target, contributors are refunded on Stellar, not on the source chain. For a bill that met its target, the README does not say |
-| **Which chains** | Base, Ethereum, Arbitrum and Optimism, on testnet | "EVM chains and Stellar" in its examples | Base, on testnet | Base, on testnet. Solana devnet is supported but not yet proven live. Also payments made on Stellar |
-| **Who pays for the new account** | The payment itself, up to a limit the sender sets | Nobody: the account and its line must be there first | The deposit. A relayer advances 1.6 XLM and is repaid in the same transaction | A sponsor service |
+| | Circle's forwarder | Portico |
+|---|---|---|
+| **What the recipient must do first** | Have an open account with a USDC line | Nothing. They only need an address |
+| **When the money arrives** | It is delivered, or the transaction fails | It is delivered if they are ready. If not, it waits for them |
+| **If they never act** | The transfer stays unfinished until the address is ready | After the deadline it goes back to the sender, on the chain it came from, minus the setup cost |
+| **Who pays for the new account** | Somebody else, beforehand | The payment itself, up to a limit the sender sets |
 
-Each choice has a price. Grubstake opens the account and the USDC line and delivers in one transaction, and holds nothing. Portico needs a second transaction and a contract that holds the money, and in return the recipient does not have to be there.
+**What that costs.** A design that needs the recipient there to sign can deliver in one step and never hold the money. Portico takes two steps, and its contract holds the money in between. In return, the recipient does not have to be there.
 
 ## What it does
 

@@ -279,7 +279,7 @@ const DOORS = [
     rows: [
       ["Who funds the address first", "Nobody. The payment does"],
       ["What the recipient signs", "One signature"],
-      ["If nobody comes", "It goes back to the sender"],
+      ["If nobody comes", "It goes back to the sender, minus the setup cost"],
     ],
   },
 ] as const;
@@ -877,8 +877,8 @@ export function Home() {
                 <Words text="They've never used Stellar." em="Pay them anyway." />
               </h1>
               <p className="lede">
-                Send USDC from {SOURCE_WORDS} to a brand new Stellar address. The payment opens their account, waits
-                safely, and is theirs with one signature. If they never claim it, it comes back to you.
+                Pay someone's Stellar address in USDC, even if they've never used it. If they never claim, the money
+                comes back to you, minus the small setup cost. Send from {SOURCE_WORDS}.
               </p>
               <div className="cta">
                 <Link to="/app" className="btn ink">

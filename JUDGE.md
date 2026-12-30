@@ -2,7 +2,7 @@
 
 No wallet, no install, no test tokens. Everything is on test networks.
 
-**The claim to check:** USDC sent from another chain can land at a Stellar address that has never been used. The payment opens the account, waits for one signature, and goes back to the sender if nobody signs.
+**The claim to check:** USDC sent from another chain can land at a Stellar address that has never been used. The payment opens the account, waits for one signature, and goes back to the sender, minus the setup cost, if nobody signs.
 
 ## The path
 
