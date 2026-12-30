@@ -42,3 +42,18 @@ jobs:
       - run: npm run build
       - name: Server endpoints load without a bundler
         run: npm run nodecheck
+
+  kit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # The kit's tests compare it with the website's code, so both are installed.
+      - run: npm ci --prefix web
+      - run: npm ci --prefix kit
+      - run: npm test --prefix kit
+      - run: npm run typecheck --prefix kit
+      - run: npm run build --prefix kit
+      - run: npm run example:build --prefix kit

@@ -69,7 +69,21 @@ Portico is built for the person sending. The standard way to bring USDC to Stell
 | **If they never act** | The transfer stays unfinished until the address is ready | After the deadline it goes back to the sender, on the chain it came from, minus the setup cost |
 | **Who pays for the new account** | Somebody else, beforehand | The payment itself, up to a limit the sender sets |
 
-**What that costs.** A design that needs the recipient there to sign can deliver in one step and never hold the money. Portico takes two steps, and its contract holds the money in between. In return, the recipient does not have to be there.
+Being offline when the money arrives is not special: another way to do it is for the recipient to sign in advance. **What is different here is that the recipient does nothing before you pay, and unclaimed money goes back to the sender's chain.**
+
+**What that costs.** A design where the recipient signs first can deliver in one step and never hold the money. Portico takes two steps, and its contract holds the money in between.
+
+## For apps that send money
+
+[`kit/`](kit/README.md) is for payroll, freelancer pay and payouts. It prices a list of people, builds the payments for your own wallet to send, follows each one, and sends back what nobody claimed:
+
+```ts
+const run = await preparePayments("base", [{ to: "GA...", amount: "250" }]); // your wallet sends these
+const s = await deliver(hash, "base"); // on Stellar, waiting for one signature
+if (s.canRefund) await refund(s.id);   // never claimed: back to your chain
+```
+
+It comes with an example payout app that shows both a claim and a refund. Testnet only, and not on npm.
 
 ## What it does
 
@@ -140,6 +154,7 @@ The missing 0.26 USDC paid for the 2 XLM that opened the account, and for landin
 
 ```bash
 (cd web && npm test)
+(cd kit && npm install && npm test)
 (cd contracts/portico && cargo test)
 ```
 
@@ -168,13 +183,15 @@ Set `E2E_FROM` to `eth`, `arb` or `op` to pay from another chain.
 | `web/src/lib/stellar.ts` | Quotes, address checks, claims and landings on Stellar |
 | `web/src/lib/refunds.ts` | Checks a refund is really Portico's before finishing it |
 | `web/api/` | Submits landings and refunds, sends practice payments, sweeps once a day |
+| `web/api/_limits.ts` | How much of the server's fees each visitor and each day may use |
+| `kit/` | The same payments for other apps, with an example payout app |
 | `web/src/ui/Machine.tsx` | The portico drawing, one component for every page |
 
 There is no database. A payment page needs only the transaction hash: the sender's chain, Circle and the contract hold everything else.
 
 ## How I tried to break it
 
-58 contract tests and 92 web tests, run on every push. The contract tests use Stellar's real token contract and mocks for Circle and Reflector. The live transactions above cover the real ones.
+58 contract tests, 100 web tests and 32 kit tests, run on every push. The contract tests use Stellar's real token contract and mocks for Circle and Reflector. The live transactions above cover the real ones.
 
 Five of these attacks also run against the live contract, with the real Circle: `npm run challenge` in `web/`. [One run's output](docs/challenge-run.md) ends with "5 of 5 attacks refused".
 

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Payout desk: an example app for the Portico kit</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header>
+      <h1>Payout desk</h1>
+      <p>Pay freelancers in USDC on Stellar, even if they have never used it. An example for the Portico kit. Test money only.</p>
+    </header>
+    <main>
+      <section aria-labelledby="h-new">
+        <h2 id="h-new">New pay run</h2>
+        <form id="run">
+          <div id="people"></div>
+          <button type="button" id="add" class="quiet">Add a person</button>
+          <div class="row">
+            <label>Pay from <select id="chain"></select></label>
+            <label>
+              If they never claim, it can come back after
+              <select id="window">
+                <option value="600">10 minutes (to try it)</option>
+                <option value="604800">7 days</option>
+                <option value="2592000">30 days</option>
+              </select>
+            </label>
+          </div>
+          <div id="price" aria-live="polite"></div>
+          <div class="row">
+            <button type="submit" id="check">Check the cost</button>
+            <button type="button" id="pay" hidden>Pay</button>
+          </div>
+          <p id="say" role="status"></p>
+        </form>
+      </section>
+      <section aria-labelledby="h-list">
+        <h2 id="h-list">Payments</h2>
+        <div id="payments"></div>
+        <form id="track" class="row">
+          <label class="grow">Add a payment by its transaction hash <input id="hash" placeholder="0x..." autocomplete="off" /></label>
+          <button type="submit" class="quiet">Add</button>
+        </form>
+      </section>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,28 @@
+{
+  "name": "portico-kit",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pay Stellar addresses that have never been used, from an app that sends USDC. Testnet.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
+  "files": ["dist", "README.md"],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "example": "vite example --port 5210 --strictPort",
+    "example:build": "vite build example",
+    "live": "node --env-file-if-exists=../web/.env.local scripts/live.mjs"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "^17.5.0",
+    "viem": "^2.58.14"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  }
+}
