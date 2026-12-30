@@ -118,7 +118,7 @@ npm run example   # http://localhost:5210
 
 It needs a browser wallet with test USDC and a little test ETH. The two people in the list are made up and their keys stay in your browser, so you can play both sides. Pick "10 minutes" to see a refund.
 
-![The payout desk, with one payment claimed and one returned to the sender](example/screenshot.png)
+![The payout desk, with one payment claimed and one returned to the sender](example/screenshot.jpg)
 
 ## Tests
 
