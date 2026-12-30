@@ -107,6 +107,10 @@ export const PROOFS: Proof[] = [
   },
 ];
 
+/** The refund of a payment listed here. Stellar's public node forgets it after about a week; the payment's page still needs it. */
+export const recordedRefund = (burnTx: string): string | null =>
+  PROOFS.find((p) => p.burnTx === burnTx.toLowerCase())?.refundTx ?? null;
+
 export const STILL_TO_PROVE: string[] = [
   "A payment from a wallet that holds no ETH at all",
   "Real money. Everything here ran on test networks",

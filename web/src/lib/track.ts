@@ -9,6 +9,7 @@ import { fetchIris, fetchIrisAny, type IrisResult } from "./iris.js";
 import { eq, evmFrom32, parseBurnMessage, type BurnMessage } from "./message.js";
 import { refundLeg } from "./refunds.js";
 import { paymentTxs, readPayment, type Payment, type PaymentTxs } from "./stellar.js";
+import { recordedRefund } from "../proof.js";
 
 export type TrackStateName =
   | "sending"
@@ -196,7 +197,7 @@ export async function track(hash: string, prev?: Track, from?: string | null): P
     const txs = !payment || !id ? null : settled ? known : await paymentTxs(id).catch(() => known ?? null);
     const refund =
       payment && payment.status === "Refunded" && id
-        ? await refundLeg(id, payment, prev?.refundTx ?? txs?.refunded)
+        ? await refundLeg(id, payment, prev?.refundTx ?? txs?.refunded ?? recordedRefund(h))
         : undefined;
     return {
       ...derive({ hash: h, now: networkNow(), source, base, iris, payment, refund }),

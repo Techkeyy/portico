@@ -191,7 +191,7 @@ There is no database. A payment page needs only the transaction hash: the sender
 
 ## How I tried to break it
 
-58 contract tests, 100 web tests and 32 kit tests, run on every push. The contract tests use Stellar's real token contract and mocks for Circle and Reflector. The live transactions above cover the real ones.
+58 contract tests, 102 web tests and 32 kit tests, run on every push. The contract tests use Stellar's real token contract and mocks for Circle and Reflector. The live transactions above cover the real ones.
 
 Five of these attacks also run against the live contract, with the real Circle: `npm run challenge` in `web/`. [One run's output](docs/challenge-run.md) ends with "5 of 5 attacks refused".
 

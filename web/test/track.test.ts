@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { BASE, PORTICO } from "../src/lib/config";
 import { addressToRaw, encodeHook } from "../src/lib/hook";
 import { derive, track, type Facts } from "../src/lib/track";
+import { PROOFS, recordedRefund } from "../src/proof";
+import { wordsFor } from "../src/ui/describe";
 import type { Payment } from "../src/lib/stellar";
 import type { IrisResult } from "../src/lib/iris";
 import { makeMessage } from "./helpers";
@@ -80,6 +82,18 @@ describe("derive", () => {
     const t = derive(f({ payment: refunded, refund: { stellarTx: "ab", minted: "yes" } }));
     expect(t.state).toBe("refunded");
     expect(t.refundTx).toBe("ab");
+  });
+  it("an old refund it cannot look up is not described as still on its way", () => {
+    const t = derive(f({ payment: pay({ status: "Refunded" }) }));
+    expect(wordsFor(t, t.deadline! + 60).head).toBe("Going back to the sender");
+    expect(wordsFor(t, t.deadline! + 8 * 86400).head).toBe("Sent back to the sender");
+    expect(wordsFor({ ...t, refundTx: "ab" }, t.deadline! + 8 * 86400).head).toBe("Going back to the sender");
+  });
+  it("remembers the refunds this project links to", () => {
+    const linked = PROOFS.filter((p) => p.refundTx);
+    expect(linked.length).toBeGreaterThan(1);
+    for (const p of linked) expect(recordedRefund(p.burnTx!.toUpperCase().replace("0X", "0x"))).toBe(p.refundTx);
+    expect(recordedRefund("0x" + "00".repeat(32))).toBeNull();
   });
   it("a refund to a Stellar sender needs no Base mint", () => {
     expect(derive(f({ payment: pay({ status: "Refunded", origin: { kind: "stellar", from: G } }) })).state).toBe(

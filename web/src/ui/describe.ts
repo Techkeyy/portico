@@ -177,6 +177,13 @@ export function wordsFor(t: Track, now: number): Words {
             : "The claim window is over. Anyone can send the money back to the sender. A late claim still works until that happens. What the setup already spent is not returned.",
       };
     case "refunding":
+      // Stellar's public node keeps about a week. After that the refund's transaction cannot be looked up.
+      if (!t.refundTx && t.deadline !== null && now - t.deadline > 6 * 86400)
+        return {
+          kind: "wait",
+          head: "Sent back to the sender",
+          body: `The money has left Stellar for the sender's address on ${fromName(t)}. This was too long ago for this page to look up the last step, so check that address to see it.`,
+        };
       return {
         kind: "wait",
         head: "Going back to the sender",
