@@ -10,6 +10,8 @@
 
 You send USDC from Base, Ethereum, Arbitrum or Optimism. They don't have to do anything first, or be online when it arrives: the payment opens their account and waits. One signature makes it theirs. Unclaimed money returns to the chain it came from.
 
+**Building a payroll or payout app?** Use the [Portico kit](kit/README.md): pay a list of people, and take back what nobody claimed. Testnet only.
+
 > *"Why can't I send USDC to a brand new Stellar address?"*
 
 ![Portico's home page: a small portico with three columns, a lit lamp over the door, and what a 5 USDC payment turns into](docs/screenshots/home.png)
