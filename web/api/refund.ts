@@ -9,6 +9,7 @@ import { fetchIris } from "../src/lib/iris.js";
 import { checkRefundMessage, refundMinted } from "../src/lib/refunds.js";
 import { fmtStellar } from "../src/lib/amounts.js";
 import { findRefundTx, readPayment, refund, type Payment } from "../src/lib/stellar.js";
+import { open, preflight, refuse } from "./_limits.js";
 import { bad, clientIp, env, isPaymentId, json, limiter, readJson, stellarRelayer } from "./_http.js";
 
 const receiveAbi = parseAbi(["function receiveMessage(bytes message, bytes attestation) returns (bool)"]);
@@ -29,7 +30,11 @@ export function refundable(
   return p.to === null || now >= p.deadline ? "yes" : "early";
 }
 
-export async function POST(req: Request): Promise<Response> {
+/** Other apps may call this from a browser (see _limits.ts). */
+export const OPTIONS = preflight;
+export const POST = async (req: Request): Promise<Response> => open(await handle(req));
+
+async function handle(req: Request): Promise<Response> {
   const body = await readJson(req);
   if (!body || !isPaymentId(body.id)) return bad('Send {"id": "0x..."} with the payment id.');
   if (
@@ -51,6 +56,8 @@ export async function POST(req: Request): Promise<Response> {
         422,
       );
     if (!perIp(clientIp(req)) || !global("all")) return bad("Too many refunds right now. Try again later.", 429);
+    const no = await refuse(req, stellarRelayer().publicKey);
+    if (no) return bad(no, 429);
     return await sendBack(body.id, p, typeof body.refundTx === "string" ? body.refundTx : null);
   } catch (e) {
     return bad(explainError(e), 502);

@@ -6,6 +6,7 @@ import { fetchIris, fetchIrisAny } from "../src/lib/iris.js";
 import { eq, parseBurnMessage } from "../src/lib/message.js";
 import { land, readPayment } from "../src/lib/stellar.js";
 import { explainError } from "../src/lib/errors.js";
+import { open, preflight, refuse } from "./_limits.js";
 import { bad, clientIp, isTxHash, json, limiter, readJson, stellarRelayer } from "./_http.js";
 
 // Every landing costs the relayer a fee. Best effort per server instance; anyone can still land a payment themselves.
@@ -34,7 +35,11 @@ export function tooSmall(messageHex: string): boolean {
   return baseToStellar(m.amount - m.feeExecuted) < MIN_RELAY;
 }
 
-export async function POST(req: Request): Promise<Response> {
+/** Other apps may call this from a browser (see _limits.ts). */
+export const OPTIONS = preflight;
+export const POST = async (req: Request): Promise<Response> => open(await handle(req));
+
+async function handle(req: Request): Promise<Response> {
   const body = await readJson(req);
   if (!body || !isTxHash(body.burn))
     return bad(
@@ -67,6 +72,8 @@ export async function POST(req: Request): Promise<Response> {
     if (existing) return json({ status: "landed", id, already: true });
     if (!perIp(clientIp(req)) || !global("all")) return bad("Too many landings right now. Try again later.", 429);
     const relayer = stellarRelayer();
+    const no = await refuse(req, relayer.publicKey);
+    if (no) return bad(no, 429);
     try {
       const r = await land(iris.message, iris.attestation, relayer);
       return json({ status: "landed", id: r.id ?? id, tx: r.hash, already: false });
